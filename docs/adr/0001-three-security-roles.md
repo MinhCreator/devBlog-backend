@@ -6,7 +6,7 @@
 ## Context
 
 The blog API grew two overlapping taxonomies: a `User.role` enum used for
-authorization (`ADMIN`, `OPERATOR`, `VIEWER`) and profile fields (`handle`,
+authorization (`ADMIN`, `MANAGER`, `VIEWER`) and profile fields (`handle`,
 `bio`, `location`, `website`, `github`, `twitter`, `avatarUrl`) that the
 frontend displays but the backend never uses for access decisions. Permission
 checks were coarse — most mutating post/comment routes only required
@@ -21,9 +21,9 @@ matrix and make it hard to audit.
 
 - Least privilege must be testable as a finite role-permission matrix.
 - Profile fields change per person; security boundaries must not.
-- `OPERATOR` must be unable to administer users or moderate another author's
+- `MANAGER` must be unable to administer users or moderate another author's
   content.
-- Existing `ADMIN`/`OPERATOR`/`VIEWER` accounts must keep working after
+- Existing `ADMIN`/`MANAGER`/`VIEWER` accounts must keep working after
   migration.
 - A role must be expressible as a static permission bundle, not runtime logic.
 
@@ -41,7 +41,7 @@ matrix and make it hard to audit.
   reason about; policy engine is new infrastructure the team does not have.
 
 ### Option C: Three security roles plus `domain:action` permission bundles (chosen)
-- **Pros:** `ADMIN`, `OPERATOR`, `VIEWER` cover every blog persona; `STAFF` is
+- **Pros:** `ADMIN`, `MANAGER`, `VIEWER` cover every blog persona; `STAFF` is
   a separate legacy bundle; profile fields remain display metadata mapped to a
   default role at assignment time only; the matrix is a static test fixture.
 - **Cons:** Some personas share a bundle; a future "moderator" variant needs a
@@ -52,7 +52,7 @@ matrix and make it hard to audit.
 We authorize against three security roles. `ROLE_PERMISSIONS` in
 `src/authz/roles.js` is the single source of truth; profile fields are never
 used for authorization. `requirePermission(permission)` in
-`src/middleware/require-auth.js` guards on `principal.permissions` and `ADMIN`
+`src/authz/policy.js` guards on `principal.permissions` and `ADMIN`
 bypasses. `AUTHZ_MODE=enforce` denies; `log` shadows would-be denials. Post and
 comment mutations require the caller to be the author or hold the relevant
 `post:write`/`comment:write` permission (ADMIN excepted).

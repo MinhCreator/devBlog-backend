@@ -1,6 +1,6 @@
 # Tags API
 
-Blog tags — list and view tags used to categorize posts and discussions. Mounted at `/api/tags` (`src/tags/`, wired in `src/app.js`).
+Blog tags — list and view tags used to categorize posts and discussions. Mounted at `/api/tags` (`src/tags/`, wired in `src/app.js`). Base URL: `http://localhost:3000` (start the server with `bun dev`).
 
 - **Reads are public** (no auth required).
 - Rate tier: `readLimiter` (120/min).

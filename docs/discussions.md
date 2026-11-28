@@ -1,6 +1,6 @@
 # Discussions API
 
-Community discussion threads — create threads, list/filter them, and post replies. Mounted at `/api/discussions` (`src/discussions/`, wired in `src/app.js`).
+Community discussion threads — create threads, list/filter them, and post replies. Mounted at `/api/discussions` (`src/discussions/`, wired in `src/app.js`). Base URL: `http://localhost:3000` (start the server with `bun dev`).
 
 - **Reads are public** (no auth required) for listing and viewing threads.
 - **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).

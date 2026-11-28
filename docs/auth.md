@@ -6,21 +6,22 @@ JWT-based authentication for the Kernel Blog API — Express 5 + Prisma 7 + Post
 - **Refresh token**: opaque random string (default 7d), stored **hashed (SHA-256)** in the database, rotated on every refresh, revoked on logout.
 - **Password storage**: bcrypt hashes (`BCRYPT_ROUNDS`, default 10).
 - **Reuse detection**: presenting a revoked/expired refresh token revokes every active session for that user.
+- **Account lockout**: after `AUTH_MAX_FAILED_LOGINS` (default 5) failed logins, the account is locked for `AUTH_LOCK_MINUTES` (default 15).
 
 ---
 
 ## Quickstart
 
-Prerequisites: Node.js 20+ and npm. No local PostgreSQL install needed — `db:local` ships one (embedded, dev-only).
+Prerequisites: Node.js 20+ and bun. No local PostgreSQL install needed — `db:local` ships one (embedded, dev-only).
 
 ```bash
 cd backend
 cp .env.example .env
 node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" >> .env   # or paste a value into .env
-npm install
-npm run db:local     # terminal 1: local Postgres on :5432 (keep running)
-npm run db:push      # terminal 2: create tables
-npm run dev          # terminal 2: API on http://localhost:3000
+bun install
+bun db:local     # terminal 1: local Postgres on :5432 (keep running)
+bun db:push      # terminal 2: create tables
+bun dev          # terminal 2: API on http://localhost:3000
 ```
 
 First API calls (paste into one shell):
@@ -29,6 +30,8 @@ First API calls (paste into one shell):
 BASE=http://localhost:3000
 
 curl -s $BASE/health
+curl -s $BASE/ready
+
 curl -s -X POST $BASE/api/auth/register -H 'Content-Type: application/json' \
   -d '{"email":"demo@kernel.test","password":"secret-pass-1","firstName":"Demo","name":"Demo User","handle":"demo"}'
 
@@ -49,12 +52,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST $BASE/api/auth/refresh \
   -H 'Content-Type: application/json' -d "{\"refreshToken\":\"$NEW_REFRESH\"}"   # 401 (revoked)
 ```
 
-Expected: `200` health, `201` register, `200` login/me/refresh, `204` logout, `401` after logout.
+Expected: `200` health/ready, `201` register, `200` login/me/refresh, `204` logout, `401` after logout.
 
 Verify everything at once:
 
 ```bash
-npm test    # integration tests against an ephemeral Postgres
+bun test    # integration tests against an ephemeral Postgres
 ```
 
 Next: full setup reference → §1 · endpoints & payloads → §4 · errors → §5 · deployment → §8.
@@ -67,17 +70,26 @@ Next: full setup reference → §1 · endpoints & payloads → §4 · errors →
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `DATABASE_URL` | yes | — | PostgreSQL connection string, supabase, e.g. `postgresql://postgres:postgres@127.0.0.1:5432/kernel_blog` |
+| `DATABASE_URL` | yes | — | PostgreSQL connection string, e.g. `postgresql://postgres:postgres@127.0.0.1:5432/kernel_blog` |
 | `DIRECT_URL` | yes | — | PostgreSQL connection string for local / Prisma 7 config |
 | `JWT_SECRET` | yes | — | HS256 signing secret, minimum 16 characters |
 | `JWT_ACCESS_TTL` | no | `15m` | Access token lifetime (any value accepted by `jsonwebtoken`) |
+| `JWT_STAFF_ACCESS_TTL` | no | `8h` | Short-lived token lifetime for staff badge/PIN logins |
 | `JWT_REFRESH_TTL_DAYS` | no | `7` | Refresh token lifetime in days |
 | `BCRYPT_ROUNDS` | no | `10` | bcrypt cost factor |
 | `PORT` | no | `3000` | HTTP port |
-| `CORS_ORIGIN` | no | `http://localhost:5173` | Allowed origins, comma-separated for multiple |
+| `CORS_ORIGIN` | no | `http://localhost:3000` | Allowed origins, comma-separated for multiple |
 | `PUBLIC_APP_URL` | no | `http://localhost:5173` | Browser origin for invite/reset links (local/demo only) |
 | `ALLOW_SELF_REGISTRATION` | no | `false` | Invite-only by default; set `true` only for local/demo |
 | `AUTHZ_MODE` | no | `enforce` | `enforce` denies missing permissions; `log` shadows |
+| `AUTH_MAX_FAILED_LOGINS` | no | `5` | Failed logins before account lockout |
+| `AUTH_LOCK_MINUTES` | no | `15` | Lockout duration in minutes |
+| `TRUST_PROXY_HOPS` | no | `0` | Reverse-proxy hops in front of the app (express `trust proxy`) |
+| `COOKIE_SAME_SITE` | no | `lax` | Refresh-cookie SameSite mode (`strict`/`lax`/`none`; `none` requires production) |
+| `RATE_LIMIT_STORE` | no | `postgres` | `postgres` shares limits across replicas; `memory` for single process |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | no | — | Cloudflare R2 credentials (required by `server-dev.js`) |
+| `R2_BUCKET_NAME` | no | `devblog-images` | R2 bucket name |
+| `R2_ENDPOINT` | no | — | optional S3 endpoint override (local MinIO, tests) |
 
 Generate a secret:
 
@@ -88,12 +100,13 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 ### Commands
 
 ```bash
-cp .env.example .env       # then fill JWT_SECRET and DATABASE_URL
-npm run db:local           # optional: local Postgres 17 (embedded, no install)
-npm run db:push            # create tables from prisma/schema.prisma
-npm run db:generate        # regenerate the Prisma client
-npm run dev                # start API with --watch
-npm test                   # integration tests (spins up its own Postgres)
+cp .env.example .env       # then fill JWT_SECRET, DATABASE_URL, DIRECT_URL
+bun db:local           # optional: local Postgres (embedded, no install)
+bun db:push            # create tables from prisma/schema.prisma
+bun db:generate        # regenerate the Prisma client
+bun dev                # start API with --watch (index.js)
+bun devMode            # start dev server (server-dev.js, asserts R2 config)
+bun test               # integration tests (spins up its own Postgres)
 ```
 
 ---
@@ -109,12 +122,15 @@ Prisma schema: [`prisma/schema.prisma`](../prisma/schema.prisma)
 | `email` | varchar unique | normalized to lowercase |
 | `password_hash` | varchar | bcrypt, never returned by the API |
 | `first_name`, `last_name` | varchar nullable | |
+| `last_login_at` | timestamptz nullable | |
+| `failed_login_count` | int | default 0 |
+| `locked_until` | timestamptz nullable | |
 | `name` | varchar nullable | display name for blog profile |
 | `handle` | varchar unique nullable | blog handle / slug |
 | `bio` | text nullable | short bio |
 | `location`, `website`, `github`, `twitter` | varchar nullable | profile/social links |
 | `avatar_url` | varchar nullable | profile picture URL |
-| `role` | enum `Role` | `ADMIN` \| `MANAGER` \| `OFFICE` \| `OPERATOR` \| `VIEWER`, default `VIEWER` |
+| `role` | enum `Role` | `ADMIN` \| `MANAGER` \| `VIEWER`, default `VIEWER` |
 | `is_active` | boolean | inactive accounts cannot log in or refresh |
 | `token_version` | int | incremented on security changes, revokes all sessions |
 | `created_at`, `updated_at` | timestamptz | |
@@ -125,6 +141,7 @@ Prisma schema: [`prisma/schema.prisma`](../prisma/schema.prisma)
 | `id` | uuid PK | |
 | `token_hash` | varchar unique | SHA-256 hex of the raw token (DB leak ≠ token leak) |
 | `user_id` | uuid FK → users | `ON DELETE CASCADE` |
+| `token_version` | int | default 0 |
 | `expires_at` | timestamptz | |
 | `revoked_at` | timestamptz nullable | set on rotation/logout/reuse |
 | `user_agent` | varchar nullable | captured at issuance |
@@ -138,7 +155,7 @@ Prisma schema: [`prisma/schema.prisma`](../prisma/schema.prisma)
 register/login
       │
       ▼
- { accessToken (JWT 15m), refreshToken (opaque 7d) }
+{ accessToken (JWT 15m), refreshToken (opaque 7d) }
       │
       ├─► Authorization: Bearer <accessToken>   →  GET /api/auth/me
       │
@@ -148,6 +165,7 @@ register/login
                 ├─ revoked → reuse detected → ALL sessions revoked → 401
                 └─ expired → ALL sessions revoked → 401
 POST /api/auth/logout { refreshToken } → revoked (idempotent, 204)
+POST /api/auth/logout-all (auth) → revokes all sessions → new tokenVersion
 ```
 
 **Access token payload** (HS256, `issuer: kernel-blog-auth`):
@@ -155,7 +173,7 @@ POST /api/auth/logout { refreshToken } → revoked (idempotent, 204)
 { "role": "VIEWER", "email": "ana@kernel.test", "sub": "<user uuid>", "iat": 0, "exp": 0 }
 ```
 
-`requireAuth` middleware (`src/middleware/require-auth.js`) verifies signature, issuer and expiry, then re-checks the DB row (`is_active`, `token_version`) and exposes the principal as `req.principal`.
+`requireAuth` middleware (`src/middleware/require-auth.js`) verifies signature, issuer and expiry, then re-checks the DB row (`is_active`, `token_version`, `locked_until`) and exposes the principal as `req.principal` (and the raw payload as `req.auth`).
 
 ---
 
@@ -168,6 +186,13 @@ Base URL examples use `http://localhost:3000`.
 curl http://localhost:3000/health
 # {"status":"ok","uptime":29.18}
 ```
+
+### GET `/ready`
+```bash
+curl http://localhost:3000/ready
+# {"status":"ready"}
+```
+Checks DB connectivity (`SELECT 1`).
 
 ### POST `/api/auth/register`
 Body: `email` (required, valid format), `password` (required, 8–128 chars), `firstName?`, `lastName?`, `name?`, `handle?`
@@ -194,7 +219,7 @@ curl -X POST http://localhost:3000/api/auth/register \
   "refreshToken": "7q3Xk..."
 }
 ```
-Errors: `409 CONFLICT` (email or handle already registered), `400 VALIDATION_ERROR` (bad email/short password/invalid handle).
+Errors: `409 CONFLICT` (email or handle already registered), `400 VALIDATION_ERROR` (bad email/short password/invalid handle), `429 TOO_MANY_REQUESTS` (register tier).
 
 ### POST `/api/auth/login`
 Body: `email`, `password`
@@ -203,8 +228,8 @@ curl -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"ana@kernel.test","password":"secret-pass-1"}'
 ```
-`200 OK` — same shape as register (user + token pair).
-Errors: `401 UNAUTHORIZED` with the generic message `Invalid email or password` (returned for unknown email, wrong password and inactive account alike — no user enumeration).
+`200 OK` — same shape as register (user + token pair). Refresh token is also set as an HttpOnly cookie.
+Errors: `401 UNAUTHORIZED` with the generic message `Invalid email or password` (returned for unknown email, wrong password, inactive account, or locked account alike — no user enumeration). `429 TOO_MANY_REQUESTS` (auth tier).
 
 ### GET `/api/auth/me`
 ```bash
@@ -214,26 +239,62 @@ curl http://localhost:3000/api/auth/me -H "Authorization: Bearer $ACCESS_TOKEN"
 ```json
 { "user": { "id": "…", "email": "ana@kernel.test", "name": "Ana Silva", "handle": "anasilva", "role": "VIEWER", "isActive": true, "createdAt": "…" } }
 ```
-Errors: `401` for missing header, malformed header, invalid/expired token, or a deleted/inactive account.
+Errors: `401` for missing header, malformed header, invalid/expired token, inactive account, or locked account. `429 TOO_MANY_REQUESTS` (session tier).
 
 ### POST `/api/auth/refresh`
-Body: `refreshToken`
+Body: `refreshToken` (or HttpOnly refresh cookie)
 ```bash
 curl -X POST http://localhost:3000/api/auth/refresh \
   -H 'Content-Type: application/json' \
   -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
 ```
 `200 OK` — new access token **and** a new refresh token (rotation; the old refresh token is revoked in the same transaction).
-Errors: `400` missing field, `401` unknown/revoked/expired token. Revoked or expired tokens additionally revoke **all** active sessions of that user.
+Errors: `400` missing field, `401` unknown/revoked/expired token. Revoked or expired tokens additionally revoke **all** active sessions of that user. `429 TOO_MANY_REQUESTS` (session tier).
 
 ### POST `/api/auth/logout`
-Body: `refreshToken`
+Body: `refreshToken` (or HttpOnly refresh cookie)
 ```bash
 curl -X POST http://localhost:3000/api/auth/logout \
   -H 'Content-Type: application/json' \
   -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
 ```
 `204 No Content` (idempotent — missing/invalid tokens still clear the cookie).
+
+### POST `/api/auth/logout-all` (auth)
+```bash
+curl -X POST http://localhost:3000/api/auth/logout-all \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+Revokes all active sessions for the user, increments `token_version`, clears the cookie. Returns `{ status: "OK", tokenVersion }`.
+
+### POST `/api/auth/request-access`
+Body: `email`, `firstName?`, `lastName?`, `reason?`
+Creates/returns an `AccessRequest` with status `PENDING`. Always returns `202 { status: "PENDING" }` (no user enumeration).
+
+### POST `/api/auth/invites` (auth, `user:invite`)
+Body: `email`, `role?`
+Creates an invite. In non-production returns `inviteUrl` for local/demo use.
+
+### POST `/api/auth/accept-invite`
+Body: `token`, `password`, `firstName?`, `lastName?`, `name?`, `handle?`
+Accepts an invite, creates the user, returns a token pair.
+
+### GET `/api/auth/access-requests` (auth, `user:read`)
+Lists pending access requests.
+
+### POST `/api/auth/access-requests/:id/approve` (auth, `user:invite`)
+Approves an access request, creates the user, returns a token pair + invite URL.
+
+### POST `/api/auth/access-requests/:id/reject` (auth, `user:invite`)
+Rejects an access request.
+
+### POST `/api/auth/forgot-password`
+Body: `email`
+Returns `202 { status: "ACCEPTED" }`. In non-production includes `resetUrl`.
+
+### POST `/api/auth/reset-password`
+Body: `token`, `password`
+Resets the password. Returns `200 { status: "OK" }`.
 
 ---
 
@@ -244,6 +305,20 @@ All auth errors use `{ error: { code, message, details? } }`.
 | HTTP | `code` | Cause |
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | bad email/password/handle field |
-| 401 | `UNAUTHORIZED` | missing/expired bearer token; invalid email or password; inactive account |
+| 401 | `UNAUTHORIZED` | missing/expired bearer token; invalid email or password; inactive account; locked account |
+| 403 | `FORBIDDEN` | missing permission (enforce mode) |
 | 409 | `CONFLICT` | email or handle already registered |
+| 422 | `UNPROCESSABLE_ENTITY` | — |
 | 429 | `TOO_MANY_REQUESTS` | rate tier exceeded |
+
+---
+
+## 6. Rate limiting (auth)
+
+| Tier | Window | Max | Used by |
+|---|---|---|---|
+| `registerLimiter` | 60 min | 5 | POST /auth/register |
+| `authLimiter` | 15 min | 10 | POST /auth/login |
+| `sessionLimiter` | 15 min | 60 | POST /auth/refresh, GET /auth/me |
+
+Keys are NAT-safe: authenticated users are keyed by `user:<sub>`; anonymous brute-force surfaces by `ip:<ip>:<email>`. In `NODE_ENV=test` tiers are bypassed unless `RATE_LIMIT_TESTING=1`.

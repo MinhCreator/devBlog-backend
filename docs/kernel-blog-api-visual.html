@@ -210,10 +210,10 @@ footer{max-width:1180px;margin:0 auto;padding:0 1rem 3rem;color:var(--ink2);font
     <div class="cols">
       <div><h3>Boot</h3><pre id="bootPre">cp .env.example .env
 node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" &gt;&gt; .env
-npm install
-npm run db:local     # :5432, keep running
-npm run db:push      # create 15 tables
-npm run dev          # :3000</pre><button class="copy" data-copy="bootPre">copy</button></div>
+bun install
+bun db:local     # :5432, keep running
+bun db:push      # create 15 tables
+bun dev          # :3000</pre><button class="copy" data-copy="bootPre">copy</button></div>
       <div><h3>Smoke (one shell)</h3><pre id="smokePre">BASE=http://localhost:3000
 curl -s $BASE/health
 # register → login → me → refresh → logout
@@ -229,7 +229,7 @@ curl -s -X POST $BASE/auth/register \
       <tr><td><code>JWT_ACCESS_TTL</code></td><td>15m</td><td>any jsonwebtoken lifetime</td></tr>
       <tr><td><code>JWT_REFRESH_TTL_DAYS</code></td><td>7</td><td>opaque token, SHA-256 stored</td></tr>
       <tr><td><code>BCRYPT_ROUNDS</code></td><td>10 (12+ prod)</td><td>passwords + staff PINs</td></tr>
-      <tr><td><code>PORT / CORS_ORIGIN</code></td><td>3000 / :5173</td><td>comma-separated origins allowed</td></tr>
+      <tr><td><code>PORT / CORS_ORIGIN</code></td><td>3000 / http://localhost:3000</td><td>comma-separated origins allowed</td></tr>
       <tr><td><code>RATE_LIMIT_STORE</code></td><td>postgres</td><td>shared counter store; <span class="mono">memory</span> in test</td></tr>
       <tr><td><code>AUTHZ_MODE</code></td><td>enforce</td><td><span class="mono">log</span> shadows denials, <span class="mono">enforce</span> denies</td></tr>
     </tbody></table></div>
@@ -250,11 +250,11 @@ curl -s -X POST $BASE/auth/register \
       <tr><td><code>src/errors.js</code></td><td><span class="mono">ApiError{status,code,message,details}</span> + factories <span class="mono">badRequest/unauthorized/forbidden/notFound/tooManyRequests</span></td></tr>
       <tr><td><code>src/middleware/request-context.js</code></td><td>request id + correlation tracking per request</td></tr>
       <tr><td><code>src/middleware/mutation-audit.js</code></td><td>writes an <span class="mono">AuditEvent</span> for state-changing routes</td></tr>
-      <tr><td><code>src/middleware/require-auth.js</code></td><td>verifies Bearer JWT + re-checks DB <span class="mono">isActive</span>/<span class="mono">tokenVersion</span> every request → <span class="mono">req.principal</span></td></tr>
+      <tr><td><code>src/middleware/require-auth.js</code></td><td>verifies Bearer JWT + re-checks DB <span class="mono">isActive</span>/<span class="mono">tokenVersion</span> every request → <span class="mono">req.auth</span> (payload) + <span class="mono">req.principal</span> (authorization)</td></tr>
       <tr><td><code>src/middleware/error-handler.js</code></td><td>envelope <span class="mono">{error:{code,message,details?}}</span>; 500s logged, never leaked</td></tr>
-      <tr><td><code>src/auth/</code></td><td>register/login/refresh/logout/me/invite/access-request/password-reset/staff-login</td></tr>
-      <tr><td><code>src/wms/common.js</code></td><td><span class="mono">parsePagination/pagedResponse/assertUuid/requireString/requireEnum/toPrismaError</span> helpers</td></tr>
-      <tr><td><code>src/posts/ src/tags/ src/comments/ src/discussions/ src/profiles/</code></td><td>blog routers + service layer</td></tr>
+      <tr><td><code>src/auth/</code></td><td>register/login/refresh/logout/me/invite/access-request/password-reset</td></tr>
+      <tr><td><code>src/upload/common.js</code></td><td><span class="mono">parsePagination/pagedResponse/assertUuid/requireString/requireEnum/toPrismaError</span> helpers</td></tr>
+      <tr><td><code>src/posts/ src/tags/ src/comments/ src/discussions/ src/profiles/ src/upload/</code></td><td>blog routers + service layer</td></tr>
       <tr><td><code>prisma/schema.prisma</code></td><td>single source of truth — 15 models, 6 enums</td></tr>
     </tbody></table></div>
   </div>
@@ -311,7 +311,7 @@ curl -s -X POST $BASE/auth/register \
     <h3>All 15 tables</h3>
     <div class="tblwrap"><table><thead><tr><th>Table</th><th>Key design points</th></tr></thead><tbody id="tableBody"></tbody></table></div>
     <h3>Enums are Postgres-native</h3>
-    <p style="font-size:.9rem"><span class="pill put">PostStatus</span> DRAFT · PUBLISHED &nbsp; <span class="pill post">ReactionType</span> LIKE · LOVE &nbsp; <span class="pill get">Role</span> ADMIN · OPERATOR · VIEWER &nbsp; <span class="pill patch">file_upload_status</span> PENDING · COMPLETED · FAILED · EXPIRED &nbsp; <span class="pill delete">image_purpose</span> PRODUCT_PHOTO · AVATAR</p>
+    <p style="font-size:.9rem"><span class="pill put">PostStatus</span> DRAFT · PUBLISHED &nbsp; <span class="pill post">ReactionType</span> LIKE · LOVE &nbsp; <span class="pill get">Role</span> ADMIN · MANAGER · VIEWER &nbsp; <span class="pill patch">file_upload_status</span> PENDING · COMPLETED · FAILED · EXPIRED &nbsp; <span class="pill delete">image_purpose</span> POST_COVER · POST_IMAGE · AVATAR</p>
   </div>
 </section>
 
@@ -372,7 +372,7 @@ POST /auth/logout → 204 (idempotent)</pre></div>
       <div><h3>Payload &amp; storage</h3><pre>{
   "sub": "&lt;user uuid&gt;",
   "email": "ana@kernel.test",
-  "role": "OPERATOR",
+  "role": "MANAGER",
   "iss": "kernel-auth"
 }</pre>
       <div class="callout">Access in <strong>memory only</strong>; refresh in HttpOnly cookie. Boot: refresh once → <span class="mono">GET /auth/me</span>. 401 → clear + <span class="mono">/auth/login</span>. Hardened setup: <span class="mono">SameSite=Strict</span>, Secure in production.</div></div>
@@ -390,7 +390,7 @@ POST /auth/logout → 204 (idempotent)</pre></div>
       <tr><td><code>400</code></td><td><code>VALIDATION_ERROR</code></td><td>missing field, bad UUID/enum, empty title/body, P2003 FK</td></tr>
       <tr><td><code>400</code></td><td><code>INVALID_JSON</code></td><td>malformed body</td></tr>
       <tr><td><code>401</code></td><td><code>UNAUTHORIZED</code></td><td>no/malformed/expired bearer · bad login · revoked refresh</td></tr>
-      <tr><td><code>403</code></td><td><code>FORBIDDEN</code></td><td>VIEWER on ADMIN/OPERATOR writes · editing another user's post</td></tr>
+      <tr><td><code>403</code></td><td><code>FORBIDDEN</code></td><td>VIEWER on ADMIN/MANAGER writes · editing another user's post</td></tr>
       <tr><td><code>404</code></td><td><code>NOT_FOUND</code></td><td>unknown id/route · P2025</td></tr>
       <tr><td><code>409</code></td><td><code>CONFLICT</code></td><td>dup email, handle, slug · P2002</td></tr>
       <tr><td><code>413</code></td><td><code>PAYLOAD_TOO_LARGE</code></td><td>JSON body &gt; 64 KB</td></tr>
@@ -399,7 +399,7 @@ POST /auth/logout → 204 (idempotent)</pre></div>
     </tbody></table></div>
     <h3>Testing — node:test + supertest + embedded PG</h3>
     <div class="cols">
-      <div><pre>npm test                          # all of tests/
+      <div><pre>bun test                          # all of tests/
 node --test tests/auth.test.js   # one file
 node --test --test-name-pattern="logout" tests/</pre></div>
       <div class="callout">Harness (<span class="mono">tests/helpers/db.js</span>): boot PG on <span class="mono">5600+pid%300</span> → set env → <span class="mono">prisma db push</span> → dynamic <span class="mono">import()</span> app <em>after</em> env. One DB per file. Always <span class="mono">$disconnect + stop()</span> in <span class="mono">after()</span>. Auth matrix (auth.md): login failure → 401 generic, refresh reuse → family revoked → 401.</div>
@@ -410,13 +410,13 @@ node --test --test-name-pattern="logout" tests/</pre></div>
 <!-- 09 OPS -->
 <section class="bay" id="bay-ops" aria-labelledby="h-ops">
   <div class="bay-head"><span class="bay-no">BAY 09</span><h2 id="h-ops">Deploy &amp; next — out the dock door</h2>
-  <p>Same process, same DB, same bearer tokens for the blog. Swagger: run <span class="mono">npm run docGen</span>, verify at <span class="mono">/api-docs</span>.</p></div>
+  <p>Same process, same DB, same bearer tokens for the blog. Swagger: run <span class="mono">bun run docGen</span>, static artifact at <span class="mono">src/swagger/swagger-output.json</span> (not served by the app).</p></div>
   <div class="bay-body">
     <div class="cols">
-      <div><h3>Release steps</h3><pre>npm ci
-npm run db:generate
-npm run db:push     # once per deploy, before traffic
-npm start           # node index.js (pm2 / systemd / docker)</pre>
+      <div><h3>Release steps</h3><pre>bun install
+bun db:generate
+bun db:push     # once per deploy, before traffic
+bun start           # node index.js (pm2 / systemd / docker)</pre>
       <div class="callout okk">Graceful: SIGINT/SIGTERM drains, disconnects Prisma, 10s hard timeout — safe for <span class="mono">pm2 reload</span> and rolling restarts.</div></div>
       <div><h3>Gap list → roadmap (arch §5)</h3>
         <div class="tblwrap"><table style="min-width:0"><thead><tr><th>Concern</th><th>Now</th><th>Next</th></tr></thead><tbody>
@@ -425,7 +425,7 @@ npm start           # node index.js (pm2 / systemd / docker)</pre>
           <tr><td>Throttle</td><td>global + per-route tiers</td><td>tune per-env via <span class="mono">RATE_LIMIT_*</span>; shared store for multi-replica</td></tr>
           <tr><td>Audit</td><td>mutation audit on writes</td><td><span class="mono">auth_events</span> table</td></tr>
           <tr><td>Migrations</td><td><span class="mono">db push</span></td><td><span class="mono">migrate deploy</span> pre-shared-DB</td></tr>
-          <tr><td>Tests</td><td>auth + rate-limit + upload</td><td><span class="mono">tests/wms.test.js</span> decompose per wms.md §8</td></tr>
+          <tr><td>Tests</td><td>auth + rate-limit + upload</td><td>add posts/tags/comments/discussions/profiles coverage</td></tr>
         </tbody></table></div>
       </div>
     </div>
@@ -537,7 +537,7 @@ var EPS=[
  ['auth','POST','/auth/forgot-password','→202 ACCEPTED · reset link (demo only)','curl -X POST $BASE/auth/forgot-password -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test"}\''],
  ['auth','POST','/auth/reset-password','{token,newPassword}→{status:OK}','curl -X POST $BASE/auth/reset-password -H \'Content-Type: application/json\' -d \'{"token":"$TOKEN","newPassword":"new-pass-1"}\'"],
  ['auth','POST','/auth/logout-all','auth → revoke all sessions, new tokenVersion','curl -X POST $BASE/auth/logout-all -H "Authorization: Bearer $ACCESS"'],
- ['auth','POST','/auth/staff-login','{staffId,pin}→201 session · staff route','curl -X POST $BASE/auth/staff-login -H \'Content-Type: application/json\' -d \'{"staffId":"S","pin":"1234"}\''],
+ ['auth','POST','/auth/staff-login','{staffId,pin}→not implemented','staff-login route does not exist in current codebase'],
  ['users','GET','/users/:id','auth → user by id','curl $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],
  ['users','PATCH','/users/:id','auth, owner or ADMIN → partial update','curl -X PATCH $BASE/users/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"bio":"Kernel contributor"}\''],
  ['users','DELETE','/users/:id','auth, owner or ADMIN → delete','curl -X DELETE $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],

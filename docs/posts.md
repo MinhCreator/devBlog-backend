@@ -1,6 +1,6 @@
 # Posts API
 
-Blog posts — create, read, update, delete, and react to articles in the Kernel community. Mounted at `/api/posts` (`src/posts/`, wired in `src/app.js`).
+Blog posts — create, read, update, delete, and react to articles in the Kernel community. Mounted at `/api/posts` (`src/posts/`, wired in `src/app.js`). Base URL: `http://localhost:3000` (start the server with `bun dev`).
 
 - **Reads are public** (no auth required) for listing and viewing published posts.
 - **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).
@@ -28,6 +28,7 @@ Query params:
 
 ```bash
 curl -s "$BASE/api/posts?tag=typescript&sort=trending&page=1&limit=10"
+# Base URL: http://localhost:3000 (start with `bun dev`)
 ```
 
 Response: `{ data: [Post, …], meta: { total, page, limit, pages } }`
@@ -183,7 +184,7 @@ Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 | `id` | string | UUID |
 | `name` | string\|null | Display name |
 | `handle` | string\|null | Blog handle |
-| `role` | string | `ADMIN`\|`MANAGER`\|`OFFICE`\|`OPERATOR`\|`VIEWER` |
+| `role` | string | `ADMIN`\|`MANAGER`\|`VIEWER` |
 | `bio` | string\|null | |
 | `location` | string\|null | |
 | `links` | object | `{ github, website, twitter }` |

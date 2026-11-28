@@ -87,4 +87,4 @@ the change.
 - `src/middleware/mutation-audit.js`
 - `src/authz/audit.js`, `src/errors.js`
 - `src/middleware/error-handler.js`
-- `tests/auth.test.js`, `tests/regressions.test.js`
+- `tests/auth.test.js`, `tests/authz.test.js`, `tests/upload.test.js`

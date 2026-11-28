@@ -1,12 +1,12 @@
 # Comments API
 
-Blog comments on posts — nested replies and reactions. Mounted at `/api/comments` (`src/comments/`, wired in `src/app.js`).
+Blog comments on posts — nested replies and reactions. Mounted at `/api/comments` (`src/comments/`, wired in `src/app.js`). Base URL: `http://localhost:3000` (start the server with `bun dev`).
 
 - **Reads are public** (no auth required) for viewing a post's comments.
 - **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).
 - Comments support nesting via `parentId` (replies to replies, up to 25 replies loaded per parent).
 - Rate tiers: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for POST.
-- Comment reactions use `POST /api/comments/:id/reactions` (LIKE only).
+- Comment reactions use `POST /api/comments/:id/reactions` (`LIKE` or `LOVE`).
 
 ---
 
@@ -64,17 +64,20 @@ Requires: `Authorization: Bearer <accessToken>`
 
 Path param: `id` (UUID of the comment).
 
-Body: none required.
+Body: none required, or `{ "type": "LIKE" | "LOVE" }` (default `LIKE`).
 
 Behavior:
-- If no reaction exists → creates one, returns `{ action: "added" }`
-- If LIKE already exists → removes it, returns `{ action: "removed" }`
+- If no reaction exists → creates one, returns `{ action: "added", type }`
+- If same type exists → removes it, returns `{ action: "removed", type }`
+- If different type exists → updates it, returns `{ action: "updated", type }`
 
 ```bash
-curl -s -X POST "$BASE/api/comments/<comment-id>/reactions" -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -s -X POST "$BASE/api/comments/<comment-id>/reactions" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"LOVE"}'
 ```
 
-Response: `{ action: "added" \| "removed" }`
+Response: `{ action: "added" | "removed" | "updated", type: "LIKE" | "LOVE" }`
 Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 
 ---

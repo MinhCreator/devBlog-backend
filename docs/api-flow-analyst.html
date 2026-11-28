@@ -140,7 +140,7 @@ h2{font-family:var(--sans);font-size:1rem;letter-spacing:.02em;margin:1.4rem 0 .
     <div class="seg" id="idSeg">
       <button aria-pressed="false" data-id="anon">ANON</button>
       <button aria-pressed="false" data-id="viewer">VIEWER</button>
-      <button aria-pressed="true" data-id="operator">OPERATOR</button>
+      <button aria-pressed="true" data-id="manager">MANAGER</button>
       <button aria-pressed="false" data-id="admin">ADMIN</button>
     </div>
   </div>
@@ -223,7 +223,7 @@ var EPS=[
 ["POST","/auth/forgot-password","auth","PUB","5 / 60m","202","accepted · reset link demo-only"],
 ["POST","/auth/reset-password","auth","PUB","60 / 10m","200","{token, newPassword}"],
 ["POST","/auth/logout-all","auth","BEARER","15 / 10m","200","revoke all sessions, new tokenVersion"],
-["POST","/auth/staff-login","auth","PUB","15 / 10m","201","{staffId, pin} → session"],
+["POST","/auth/staff-login","auth","PUB","—","—","not implemented in current codebase"],
 ["GET","/users/:id","users","BEARER","120 / m","200","user by id"],
 ["PATCH","/users/:id","users","OWNER","60 / m","200","owner or ADMIN · partial update"],
 ["DELETE","/users/:id","users","OWNER","60 / m","204","owner or ADMIN"],

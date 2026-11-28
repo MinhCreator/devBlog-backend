@@ -1,6 +1,6 @@
 # Profiles & Follow API
 
-User profiles and follow relationships. Mounted at `/api/profiles` (`src/profiles/`, wired in `src/app.js`).
+User profiles and follow relationships. Mounted at `/api/profiles` (`src/profiles/`, wired in `src/app.js`). Base URL: `http://localhost:3000` (start the server with `bun dev`).
 
 - **Reads are public** (no auth required) for viewing a profile.
 - **Follow/unfollow requires auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).
@@ -73,7 +73,7 @@ Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 | `id` | string | UUID |
 | `name` | string\|null | Display name |
 | `handle` | string\|null | Blog handle |
-| `role` | string | `ADMIN`\|`MANAGER`\|`OFFICE`\|`OPERATOR`\|`VIEWER` |
+| `role` | string | `ADMIN`\|`MANAGER`\|`VIEWER` |
 | `bio` | string\|null | Short bio |
 | `location` | string\|null | |
 | `links` | object | `{ github, website, twitter }` |

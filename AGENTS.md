@@ -1,6 +1,6 @@
 # Kernel Blog API (backend)
 
-A separate Express 5 + Prisma ORM v7 + PostgreSQL backend serving the **Kernel developer community blog** frontend (`/home/minhcreator/workdir/dev-blog`). It exposes a REST API under `/api` for posts, tags, comments, discussions, and profiles, reusing the existing auth (JWT access/refresh cookies), rate-limiting, audit, and notification infrastructure.
+A separate Express 5 + Prisma ORM v7 + PostgreSQL backend serving the **Kernel developer community blog** frontend (`/home/minhcreator/workdir/dev-blog`). It exposes a REST API under `/api` and `/api/v1` for posts, tags, comments, discussions, profiles, and image uploads, reusing the existing auth (JWT access/refresh cookies), rate-limiting, audit, and notification infrastructure.
 
 Not part of the Next.js frontend build/deploy. Has its own `package.json`, `prisma/schema.prisma`, tests, and `.agents/skills`.
 
@@ -10,8 +10,9 @@ Not part of the Next.js frontend build/deploy. Has its own `package.json`, `pris
 - Framework: Express 5.2.1
 - ORM: Prisma 7.10.0 + `@prisma/adapter-pg` (PostgreSQL / Supabase pgbouncer)
 - Auth: `jsonwebtoken` access + refresh tokens (HttpOnly cookies), `bcryptjs` passwords
-- Uploads: `@aws-sdk/client-s3` + presigner (Cloudflare R2 S3-compatible)
-- Docs: `swagger-autogen` + `swagger-ui-express`
+- Uploads: `@aws-sdk/client-s3` + presigner (Cloudflare R2 S3-compatible), mounted at `/api/uploads`
+- Logging: `pino` + `pino-http` + `pino-pretty` (dev)
+- Docs: `swagger-autogen` + `swagger-ui-express` (static artifact, not served by the app)
 - Tests: Node `--test` + `supertest`, `embedded-postgres` for local DB in tests
 - Package manager: bun 1.4.4 (also `npm` works); lockfile: `bun.lock` + `package-lock.json`
 
@@ -19,59 +20,61 @@ Not part of the Next.js frontend build/deploy. Has its own `package.json`, `pris
 
 ```
 backend/
-  index.js              App entry: assertAuthConfig, createApp, listen, graceful shutdown
-  server-dev.js         --watch dev entry
+  index.js              App entry: assertAuthConfig, createApp, listen, graceful shutdown (always listens)
+  server-dev.js         Dev entry (--watch): asserts auth + R2 config, listens, graceful shutdown
+  api/index.js          Serverless export (vercel.json maps all requests here): createApp + export default
   vercel.json           Vercel deployment config
   .env / .env.example   Runtime config (copy .env.example to .env)
-  prisma7.config.ts     Prisma config
+  prisma7.config.ts     Prisma config (datasource URL from DIRECT_URL)
   prisma/
     schema.prisma       Data model (single source of truth)
     migrations/         SQL migrations
     seed.js             Idempotent bootstrap + Kernel blog demo data
   src/
-    app.js              createApp(): security headers, CORS, json, cookies, rate limit,
-                        mounts /auth /users /audit /notifications /posts /tags
-                        /comments /discussions /profiles under /api and /api/v1
+    app.js              createApp(): security headers, request context, pino http,
+                        mutation audit, CORS, json, cookies, rate limit, mounts routers
     config.js           config object + assertAuthConfig() / assertR2Config()
     errors.js           ApiError (status, code, message, details) + static helpers
-    prisma.js           PrismaClient instance (adapter over DATABASE_URL)
+    logger.js           shared pino logger
+    prisma.js           PrismaClient instance (PrismaPg adapter over DATABASE_URL)
     middleware/         error-handler, rate-limiting, rate-limit-store, request-context,
-                        require-auth, require-role, mutation-audit
-    authz/              policy (principalFromUser, can, requirePermission, requireAnyPermission),
-                        permissions, roles, audit, scope
+                        pino-http, mutation-audit, require-auth, require-role
+    authz/              policy (principalFromUser, principalFromStaff, can, requirePermission,
+                        requireAnyPermission), permissions, roles, audit, scope
     auth/               router, service, token, validate (register/login/refresh/logout/
-                        invite/access-request/password-reset/staff-login)
-    users/              router (user CRUD, sessions revoke)
-    audit/              router
-    notification/       router + index
-    posts/              router + service   (blog: list/get/create/patch/delete/reactions)
+                        me, request-access, invites, accept-invite, access-requests,
+                        forgot-password, reset-password, logout-all)
+    users/              router (user list/get/patch, revoke sessions)
+    audit/              router (audit event listing)
+    notification/       router + index (notification listing, createNotification)
+    posts/              router + service   (blog: list/get/me/create/patch/delete/reactions)
     tags/               router             (blog: tag list/get)
     comments/           router             (blog: post comments + replies + reactions)
     discussions/        router             (blog: threads + replies)
     profiles/           router             (blog: profile by handle + follow/unfollow)
-    domain/             WMS domain modules (retained, not mounted)
-    inbound/ inventory/ wms/ ...           WMS domain modules (retained, not mounted)
+    upload/             router + service + common + storage (R2 presigned uploads at /api/uploads)
     swagger/            swagger docGen
-    outbound/ accuracy/
-  tests/                auth, authz, rate-limit, fulfillment, ledger, upload, regressions, accuracy
-  docs/                 architecture.md, auth.md, wms.md, upload.md, adr/, html visuals
+  tests/                auth, authz, rate-limit, upload (+ helpers/)
+  docs/                 architecture.md, auth.md, upload.md, posts.md, tags.md,
+                        comments.md, discussions.md, profiles.md, adr/, html visuals
   .agents/skills/       Prisma-focused agent skills
 ```
 
 ## Conventions
 
-- Route files export a named `Router` (`export const postsRouter = Router()`) mounted in `src/app.js`.
-- Booleans start with `is`/`has`. Every input takes `value`/`onChange` (UI convention shared with frontend).
+- Route files export a named `Router` (e.g. `export const postsRouter = Router()`) mounted in `src/app.js`.
+- Booleans start with `is`/`has`.
 - Errors use `ApiError` from `src/errors.js` (`badRequest`, `unauthorized`, `forbidden`, `conflict`, `notFound`, `tooManyRequests`) → JSON `{ error: { code, message, details? } }`.
-- Auth: `requireAuth` verifies bearer JWT + re-checks DB `isActive`/`tokenVersion` every request; sets `req.principal`. `requirePermission(permission)` guards on `principal.permissions` (ADMIN bypasses). `AUTHZ_MODE=enforce` denies; `log` shadows.
-- Pagination helpers in `src/wms/common.js`: `parsePagination`, `pagedResponse`, `assertUuid`, `optionalUuid`, `requireString`, `optionalString`, `requireEnum`, `toPrismaError`.
-- Rate limiting: `readLimiter`/`writeLimiter`/named tiers in `src/middleware/rate-limiting.js`; keyed by authenticated `user:sub` or IP+email.
+- Auth: `requireAuth` verifies bearer JWT + re-checks DB `isActive`/`tokenVersion`/lockout every request; sets `req.auth` (token payload) and `req.principal` (authorization principal). `requirePermission(permission)` guards on `principal.permissions` (ADMIN bypasses). `AUTHZ_MODE=enforce` denies; `log` shadows.
+- Pagination / validation helpers live in `src/upload/common.js`: `parsePagination`, `pagedResponse`, `assertUuid`, `optionalUuid`, `requireString`, `optionalString`, `requireEnum`, `toPrismaError`.
+- Rate limiting: named tiers (`registerLimiter`, `authLimiter`, `sessionLimiter`, `readLimiter`, `writeLimiter`, `txnWriteLimiter`, `heavyLimiter`, `globalLimiter`, plus `limiter` alias); keyed by authenticated `user:<sub>` or IP+email; draft-8 headers; Postgres store by default, memory in tests.
 - UUID primary keys (`@db.Uuid`), `createdAt`/`updatedAt` `@updatedAt`, soft patterns via `isActive`.
-- Style with component props first then Tailwind utilities (shared design tokens). No raw `<div>` in frontend; backend is API-only.
+- Security roles: `ADMIN`, `MANAGER`, `VIEWER` (no OFFICE/OPERATOR in the schema).
 
 ## Commands (run with `bun` from `backend/`)
 
 - `bun dev` — `node --watch index.js`, http://localhost:3000
+- `bun devMode` — `node --watch server-dev.js` (asserts R2 config too)
 - `bun start` — production server (`node index.js`)
 - `bun build` — `prisma generate`
 - `bun test` — `NODE_ENV=test node --test tests/`
@@ -82,18 +85,19 @@ backend/
 - `bun docGen` — `node ./src/swagger/swagger.js` (regenerate Swagger docs)
 - `bun lint` — ESLint (config at `eslint.config.mjs`)
 - `prisma validate` — validate `prisma/schema.prisma`
+- `bun seed` — `prisma db seed`
 
 ## Data model (blog-relevant; Prisma `prisma/schema.prisma`)
 
 Kept existing WMS/auth models intact; added Kernel blog models:
 
-- `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `tokenVersion`, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, `createdAt`, `updatedAt`
+- `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `tokenVersion`, **`lastLoginAt`**, **`failedLoginCount`**, **`lockedUntil`**, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, `createdAt`, `updatedAt`
 - `Post`: `id`, `slug` (`@unique`), `title`, `dek?`, `body`, `coverSeed?`, `coverAlt?`, `status` (`PostStatus`: DRAFT|PUBLISHED), `publishedAt?`, `authorId → User`, `readMinutes`, `reactionCount`, `commentCount`, `isFeatured`, `isStaffPick`, `tags PostTag[]`, `comments Comment[]`, `reactions Reaction[]`, `createdAt`, `updatedAt`
 - `Tag`: `id`, `slug` (`@unique`), `label`, `description?`, `tone`, `posts PostTag[]`
 - `PostTag`: `postId`, `tagId` (`@@id([postId, tagId])`)
 - `Comment`: `id`, `postId → Post`, `authorId → User`, `parentId? → Comment` (self-relation `CommentReplies`), `body`, `reactionCount`, `replies Comment[]`, `createdAt`, `updatedAt`
 - `Reaction`: `id`, `userId → User`, `postId? → Post`, `commentId? → Comment`, `type` (`ReactionType`: LIKE|LOVE), `@@unique([userId,postId])`, `@@unique([userId,commentId])`, `createdAt`
-- `Follow`: `id`, `followerId → User` (`Following`), `followingId → User` (`FollowedBy`), `@@unique([followerId,followingId])`, `createdAt`
+- `Follow`: `id`, `followerId → User` (`Follower`), `followingId → User` (`Following`), `@@unique([followerId,followingId])`, `createdAt`
 - `Discussion`: `id`, `title`, `authorId → User`, `tagSlugs String[]`, `isAnswered`, `replyCount`, `activity?`, `replies DiscussionReply[]`, `createdAt`, `updatedAt`
 - `DiscussionReply`: `id`, `discussionId → Discussion`, `authorId → User`, `body`, `createdAt`
 
@@ -101,41 +105,46 @@ Auth models retained: `RefreshToken`, `PasswordResetToken`, `Invite`, `AccessReq
 
 ## API (mounted under `/api` and `/api/v1`)
 
-Auth (existing): `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/request-access`, `/auth/invites`, `/auth/accept-invite`, `/auth/access-requests`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/logout-all`, `/auth/staff-login`
-Users (existing): `GET|PATCH|DELETE /users/:id`, `POST /users/:id/revoke-sessions`
+Auth (existing): `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/request-access`, `/auth/invites`, `/auth/accept-invite`, `/auth/access-requests` (GET list, POST approve/:id, POST reject/:id), `/auth/forgot-password`, `/auth/reset-password`, `/auth/logout-all`
+Users (existing, all `requireAuth`): `GET /users`, `GET|PATCH /users/:id`, `POST /users/:id/revoke-sessions`
+Audit (existing, `requireAuth` + `audit:read`): `GET /audit`, `GET /audit/:id`
+Notifications (existing, `requireAuth`): `GET /notifications`
+Uploads (new, `requireAuth` + `upload:read`/`upload:write`): `POST /uploads/images/presign`, `POST /uploads/images/:id/confirm`, `GET /uploads/images`, `GET /uploads/images/:id/content`, `DELETE /uploads/images/:id`
 Blog (new):
 - `GET /posts` — query `?tag=`, `?author=`, `?status=`, `?sort=latest|trending|for-you`, `?page=`, `?limit=`
 - `GET /posts/:slug`
 - `GET /posts/me` (auth) — author's own posts incl. drafts
-- `POST /posts` (auth) — create; body: `title`, `body`, `dek?`, `coverSeed?`, `coverAlt?`, `readMinutes?`, `isFeatured?`, `isStaffPick?`, `status` (DRAFT|PUBLISHED), `tags string[]`
-- `PATCH /posts/:id` (auth, owner or ADMIN)
-- `DELETE /posts/:id` (auth, owner or ADMIN)
-- `POST /posts/:id/reactions` (auth) — body `{ type: "LIKE"|"LOVE" }`
+- `POST /posts` (auth, `post:write`) — create; body: `title`, `body`, `dek?`, `coverSeed?`, `coverAlt?`, `readMinutes?`, `isFeatured?`, `isStaffPick?`, `status` (DRAFT|PUBLISHED), `tags string[]`
+- `PATCH /posts/:id` (auth, `post:write`, owner or ADMIN)
+- `DELETE /posts/:id` (auth, `post:write`, owner or ADMIN)
+- `POST /posts/:id/reactions` (auth, `post:write`) — body `{ type: "LIKE"|"LOVE" }`
 - `GET /tags` — `?page=`, `?limit=`
 - `GET /tags/:slug`
 - `GET /posts/:postId/comments` — `?page=`, `?limit=`
-- `POST /comments` (auth) — body: `postId`, `body`, `parentId?`
-- `POST /comments/:id/reactions` (auth)
+- `POST /comments` (auth, `comment:write`) — body: `postId`, `body`, `parentId?`
+- `POST /comments/:id/reactions` (auth, `comment:write`) — body `{ type?: "LIKE"|"LOVE" }`
 - `GET /discussions` — `?tag=`, `?answered=true|false`, `?page=`, `?limit=`
 - `GET /discussions/:id` — with replies
-- `POST /discussions` (auth) — body: `title`, `tagSlugs string[]`
-- `POST /discussions/:id/replies` (auth) — body: `body`
+- `POST /discussions` (auth, `discussion:write`) — body: `title`, `tagSlugs string[]`
+- `POST /discussions/:id/replies` (auth, `discussion:write`) — body: `body`
 - `GET /profiles/:handle`
-- `POST /profiles/:handle/follow` (auth)
-- `DELETE /profiles/:handle/follow` (auth)
+- `POST /profiles/:handle/follow` (auth, `profile:write`)
+- `DELETE /profiles/:handle/follow` (auth, `profile:write`)
 - `GET /health`, `GET /ready`
 
 ## Auth / security notes
 
-- `config.corsOrigins` defaults to `http://localhost:5173`; set `CORS_ORIGIN` to the frontend origin in production.
+- `config.corsOrigins` defaults to `http://localhost:3000`; set `CORS_ORIGIN` to the frontend origin in production. (`.env.example` uses `http://localhost:5173` for the SPA.)
 - `config.publicAppUrl` builds invite/reset links in local/demo only; production never leaks tokens in responses.
 - Refresh-token cookie `COOKIE_SAME_SITE` (`lax` same-site, `none` requires `NODE_ENV=production` + HTTPS).
 - `ALLOW_SELF_REGISTRATION=false` by default (invite-only); set `true` only for local/demo.
-- `assertAuthConfig()` requires `DATABASE_URL` and `JWT_SECRET` (≥16 chars) before the server starts.
+- `assertAuthConfig()` requires `DATABASE_URL` and `JWT_SECRET` (≥16 chars) before the server starts. `assertR2Config()` (dev entry only) requires R2 credentials.
+- Access-token payload: `{ role, email, sub, iat, exp }`, issuer `kernel-blog-auth`.
+- `requireAuth` re-validates `isActive`, `tokenVersion`, and `lockedUntil` every request; sets `req.auth` and `req.principal`.
 
 ## Database
 
-Set `DATABASE_URL` (PostgreSQL, e.g. Supabase with pgbouncer: `?pgbouncer=true`) in `.env`. Then:
+Set `DATABASE_URL` (PostgreSQL, e.g. Supabase with pgbouncer: `?pgbouncer=true`) and `DIRECT_URL` in `.env`. Then:
 1. `bun db:generate`
 2. `bun db:push` (or run migrations in `prisma/migrations/`)
 3. `bun db:studio` to inspect, or `SEED_DEMO_DATA=true` via seed for demo users/posts.
@@ -146,6 +155,10 @@ The backend is gitignored by the root repo (`/backend`); changes here are tracke
 
 - `docs/architecture.md` — system architecture
 - `docs/auth.md` — auth flow
-- `docs/wms.md` — legacy WMS domain (retained, not mounted)
-- `docs/upload.md` — R2 presigned uploads
+- `docs/upload.md` — R2 presigned uploads (`/api/uploads`)
+- `docs/posts.md` — posts API
+- `docs/tags.md` — tags API
+- `docs/comments.md` — comments API
+- `docs/discussions.md` — discussions API
+- `docs/profiles.md` — profiles & follow API
 - `docs/adr/` — architecture decision records

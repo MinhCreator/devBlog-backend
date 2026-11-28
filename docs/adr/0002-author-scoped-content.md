@@ -48,11 +48,12 @@ for those principals.
 
 Every post has a unique `slug` and an immutable `authorId → User`; every user
 has a unique `handle`. Clients address posts by slug and profiles by handle.
-`resolveOwner` validates the actor against the post's `authorId` and sets
-`req.authorScope`. Reads use `scopeWhere({ authorId })` helpers; nested
-resources assert access through their parent (comment → post → author).
-Principals with no author scope and no admin flag are rejected with
-`FORBIDDEN` on mutating routes. Changing role or `authorId` increments
+Each router performs its own inline ownership check against the resource's
+`authorId` (e.g. `post.authorId !== principal.userId` rejects non-authors on
+mutating routes) and allows `ADMIN` bypass. Reads filter by `authorId` where
+author-scoped; nested resources assert access through their parent (comment →
+post → author). Principals with no author scope and no admin flag are rejected
+with `FORBIDDEN` on mutating routes. Changing role or `authorId` increments
 `tokenVersion` and revokes refresh tokens.
 
 ## Consequences
