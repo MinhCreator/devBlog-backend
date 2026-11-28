@@ -1,0 +1,171 @@
+import { Router } from "express";
+import { ApiError } from "../errors.js";
+import { requireAuth } from "../middleware/require-auth.js";
+import { requirePermission } from "../authz/policy.js";
+import { readLimiter, writeLimiter } from "../middleware/rate-limiting.js";
+import {
+  assertUuid,
+  parsePagination,
+  requireString,
+  optionalString,
+  requireEnum,
+} from "../upload/common.js";
+import * as service from "./service.js";
+
+export const postsRouter = Router();
+
+postsRouter.get("/", readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const result = await service.listPosts({
+    page,
+    limit,
+    skip,
+    tag: req.query.tag,
+    author: req.query.author,
+    status: req.query.status,
+    sort: req.query.sort,
+    onlyPublished: true,
+  });
+  res.json(result);
+});
+
+postsRouter.get("/me", requireAuth, readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const result = await service.listMyPosts(req.principal.userId, {
+    page,
+    limit,
+    skip,
+  });
+  res.json(result);
+});
+
+postsRouter.get("/:slug", readLimiter, async (req, res) => {
+  const post = await service.getPostBySlug(req.params.slug);
+  res.json(post);
+});
+
+postsRouter.post(
+  "/",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+  const title = requireString(req.body, "title", { max: 200 });
+  const body = requireString(req.body, "body", { max: 200000 });
+  const dek = optionalString(req.body, "dek", 500);
+  const coverSeed = optionalString(req.body, "coverSeed", 100);
+  const coverAlt = optionalString(req.body, "coverAlt", 200);
+  const readMinutes = Number.parseInt(req.body.readMinutes, 10) || 0;
+  const isFeatured = Boolean(req.body.isFeatured);
+  const isStaffPick = Boolean(req.body.isStaffPick);
+  const status =
+    requireEnum(req.body, "status", ["DRAFT", "PUBLISHED"], {
+      optional: true,
+    }) || "DRAFT";
+  const tags = Array.isArray(req.body.tags)
+    ? req.body.tags.filter((t) => typeof t === "string" && t.trim())
+    : [];
+
+  const post = await service.createPost(
+    {
+      title,
+      dek,
+      body,
+      coverSeed,
+      coverAlt,
+      readMinutes,
+      isFeatured,
+      isStaffPick,
+      status,
+      tags,
+    },
+    req.principal.userId,
+  );
+  res.status(201).json(post);
+});
+
+postsRouter.patch(
+  "/:id",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+  const id = assertUuid(req.params.id, "id");
+  const post = await service.getPostById(id);
+  if (
+    post.authorId !== req.principal.userId &&
+    req.principal.role !== "ADMIN"
+  ) {
+    throw ApiError.forbidden("You can only edit your own posts");
+  }
+  const data = {};
+  if (req.body.title !== undefined)
+    data.title = requireString(req.body, "title", { max: 200 });
+  if (req.body.dek !== undefined)
+    data.dek = optionalString(req.body, "dek", 500);
+  if (req.body.body !== undefined)
+    data.body = requireString(req.body, "body", { max: 200000 });
+  if (req.body.coverSeed !== undefined)
+    data.coverSeed = optionalString(req.body, "coverSeed", 100);
+  if (req.body.coverAlt !== undefined)
+    data.coverAlt = optionalString(req.body, "coverAlt", 200);
+  if (req.body.readMinutes !== undefined)
+    data.readMinutes = req.body.readMinutes;
+  if (req.body.isFeatured !== undefined) data.isFeatured = req.body.isFeatured;
+  if (req.body.isStaffPick !== undefined)
+    data.isStaffPick = req.body.isStaffPick;
+  if (req.body.status !== undefined) {
+    data.status = requireEnum(req.body, "status", ["DRAFT", "PUBLISHED"]);
+  }
+  if (Array.isArray(req.body.tags)) {
+    data.tags = req.body.tags.filter((t) => typeof t === "string" && t.trim());
+  }
+  const updated = await service.updatePost(
+    id,
+    data,
+    req.principal.userId,
+    req.principal.role === "ADMIN",
+  );
+  res.json(updated);
+});
+
+postsRouter.delete(
+  "/:id",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+  const id = assertUuid(req.params.id, "id");
+  const post = await service.getPostById(id);
+  if (
+    post.authorId !== req.principal.userId &&
+    req.principal.role !== "ADMIN"
+  ) {
+    throw ApiError.forbidden("You can only delete your own posts");
+  }
+  await service.removePost(
+    id,
+    req.principal.userId,
+    req.principal.role === "ADMIN",
+  );
+  res.status(204).end();
+});
+
+postsRouter.post(
+  "/:id/reactions",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+    const id = assertUuid(req.params.id, "id");
+    const type =
+      requireEnum(req.body, "type", ["LIKE", "LOVE"], { optional: true }) ||
+      "LIKE";
+    const result = await service.togglePostReaction(
+      id,
+      req.principal.userId,
+      type,
+    );
+    res.json(result);
+  },
+);

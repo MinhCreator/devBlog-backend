@@ -1,0 +1,130 @@
+# Discussions API
+
+Community discussion threads — create threads, list/filter them, and post replies. Mounted at `/api/discussions` (`src/discussions/`, wired in `src/app.js`).
+
+- **Reads are public** (no auth required) for listing and viewing threads.
+- **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).
+- Threads can be tagged with up to 5 tag slugs (`tagSlugs`).
+- Replies are ordered by createdAt ascending (up to 50 loaded per thread).
+- Rate tiers: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for POST.
+- Returns `{ data: [...], meta: { total, page, limit, pages } }` for listing.
+
+---
+
+## Endpoints
+
+### GET `/api/discussions`
+List discussion threads.
+
+Query params:
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `page` | int | 1 | Page number |
+| `limit` | int | 20 | Page size (max 100) |
+| `tag` | string | — | Filter threads containing this tag slug |
+| `answered` | string | — | `"true"` or `"false"` to filter by answered status |
+
+```bash
+curl -s "$BASE/api/discussions?tag=opensource&answered=false&page=1"
+```
+
+Response: `{ data: [Discussion, …], meta: { total, page, limit, pages } }`
+Threads ordered by `updatedAt` descending.
+
+---
+
+### GET `/api/discussions/:id`
+Get a single discussion thread with its replies.
+
+Path param: `id` (UUID of the discussion).
+
+```bash
+curl -s "$BASE/api/discussions/<discussion-id>"
+```
+
+Response: `Discussion` object with `replies` array (up to 50).
+Errors: `404 NOT_FOUND` if discussion doesn't exist.
+
+---
+
+### POST `/api/discussions` (auth)
+Create a new discussion thread.
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Body:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | yes | Thread title (max 200 chars) |
+| `tagSlugs` | string[] | no | Up to 5 tag slugs to associate |
+
+```bash
+curl -s -X POST "$BASE/api/discussions" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"What are you building this week?","tagSlugs":["opensource","show-and-tell"]}'
+```
+
+`201 Created` — returns the created `Discussion` object.
+Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`.
+
+---
+
+### POST `/api/discussions/:id/replies` (auth)
+Post a reply to a discussion thread.
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Path param: `id` (UUID of the discussion).
+
+Body:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `body` | string | yes | Reply text (max 5,000 chars) |
+
+```bash
+curl -s -X POST "$BASE/api/discussions/<discussion-id>/replies" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"I am building a blog engine!"}'
+```
+
+`201 Created` — returns the created `DiscussionReply` object.
+Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+---
+
+## Discussion object (serialized)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | UUID |
+| `title` | string | Thread title |
+| `authorId` | string | UUID of the author |
+| `author` | object | See Author brief below |
+| `tagSlugs` | string[] | Associated tag slugs |
+| `replies` | int | Cached reply count |
+| `isAnswered` | boolean | Whether the thread is marked answered |
+| `activity` | string|null | Last activity timestamp |
+| `createdAt` | string | ISO timestamp |
+| `updatedAt` | string | ISO timestamp |
+| `isAuthor` | boolean | Whether the viewing user authored this thread |
+
+## DiscussionReply object (serialized)
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | UUID |
+| `discussionId` | string | UUID of the parent discussion |
+| `authorId` | string | UUID of the author |
+| `author` | object | See Author brief below |
+| `body` | string | Reply text |
+| `createdAt` | string | ISO timestamp |
+| `isAuthor` | boolean | Whether the viewing user authored this reply |
+
+## Author brief object
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | UUID |
+| `name` | string\|null | Display name |
+| `handle` | string\|null | Blog handle |
+| `avatarUrl` | string\|null | Profile picture URL |

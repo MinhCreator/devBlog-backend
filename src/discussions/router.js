@@ -1,0 +1,153 @@
+import { Router } from "express";
+import { prisma } from "../prisma.js";
+import { ApiError } from "../errors.js";
+import { requireAuth } from "../middleware/require-auth.js";
+import { requirePermission } from "../authz/policy.js";
+import { writeLimiter, readLimiter } from "../middleware/rate-limiting.js";
+import {
+  assertUuid,
+  parsePagination,
+  requireString,
+} from "../upload/common.js";
+
+export const discussionsRouter = Router();
+
+function authorBrief(user) {
+  if (!user) return null;
+  const first = user.firstName ?? "";
+  const last = user.lastName ?? "";
+  return {
+    id: user.id,
+    name:
+      user.name ||
+      (first || last ? `${first} ${last}`.trim() : user.email) ||
+      null,
+    handle: user.handle,
+    avatarUrl: user.avatarUrl,
+  };
+}
+
+function serializeDiscussion(d, viewerId) {
+  return {
+    id: d.id,
+    title: d.title,
+    authorId: d.authorId,
+    author: authorBrief(d.author),
+    tagSlugs: d.tagSlugs || [],
+    replies: d._count?.replies ?? d.replyCount ?? 0,
+    isAnswered: d.isAnswered,
+    activity: d.activity,
+    createdAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
+    isAuthor: d.authorId === viewerId,
+  };
+}
+
+function serializeReply(r, viewerId) {
+  return {
+    id: r.id,
+    discussionId: r.discussionId,
+    authorId: r.authorId,
+    author: authorBrief(r.author),
+    body: r.body,
+    createdAt: r.createdAt.toISOString(),
+    isAuthor: r.authorId === viewerId,
+  };
+}
+
+discussionsRouter.get("/", readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const where = {};
+  if (req.query.tag) where.tagSlugs = { has: req.query.tag };
+  if (req.query.answered === "true") where.isAnswered = true;
+  else if (req.query.answered === "false") where.isAnswered = false;
+
+  const [items, total] = await Promise.all([
+    prisma.discussion.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { updatedAt: "desc" },
+      include: { author: true, _count: { select: { replies: true } } },
+    }),
+    prisma.discussion.count({ where }),
+  ]);
+  res.json({
+    data: items.map((d) =>
+      serializeDiscussion(d, req.principal?.userId ?? null),
+    ),
+    meta: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  });
+});
+
+discussionsRouter.get("/:id", readLimiter, async (req, res) => {
+  const id = assertUuid(req.params.id, "id");
+  const d = await prisma.discussion.findUnique({
+    where: { id },
+    include: {
+      author: true,
+      _count: { select: { replies: true } },
+      replies: {
+        orderBy: { createdAt: "asc" },
+        take: 50,
+        include: { author: true },
+      },
+    },
+  });
+  if (!d) throw ApiError.notFound("Discussion not found");
+  res.json({
+    ...serializeDiscussion(d, req.principal?.userId ?? null),
+    replies: d.replies.map((r) =>
+      serializeReply(r, req.principal?.userId ?? null),
+    ),
+  });
+});
+
+discussionsRouter.post(
+  "/",
+  requireAuth,
+  requirePermission("discussion:write"),
+  writeLimiter,
+  async (req, res) => {
+  const title = requireString(req.body, "title", { max: 200 });
+  const tagSlugs = Array.isArray(req.body.tagSlugs)
+    ? req.body.tagSlugs
+        .filter((t) => typeof t === "string" && t.trim())
+        .slice(0, 5)
+    : [];
+
+  const discussion = await prisma.discussion.create({
+    data: { title, authorId: req.principal.userId, tagSlugs },
+    include: { author: true },
+  });
+  res.status(201).json(serializeDiscussion(discussion, req.principal.userId));
+});
+
+discussionsRouter.post(
+  "/:id/replies",
+  requireAuth,
+  requirePermission("discussion:write"),
+  writeLimiter,
+  async (req, res) => {
+    const id = assertUuid(req.params.id, "id");
+    const body = requireString(req.body, "body", { max: 5000 });
+    const discussion = await prisma.discussion.findUnique({ where: { id } });
+    if (!discussion) throw ApiError.notFound("Discussion not found");
+
+    const reply = await prisma.$transaction(async (tx) => {
+      const created = await tx.discussionReply.create({
+        data: { discussionId: id, authorId: req.principal.userId, body },
+        include: { author: true },
+      });
+      await tx.discussion.update({
+        where: { id },
+        data: {
+          replyCount: { increment: 1 },
+          activity: new Date().toISOString(),
+        },
+      });
+      return created;
+    });
+    res.status(201).json(serializeReply(reply, req.principal.userId));
+  },
+);

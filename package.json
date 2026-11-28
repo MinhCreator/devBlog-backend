@@ -1,0 +1,53 @@
+{
+  "name": "wms-backend",
+  "version": "1.0.0",
+  "description": "Next-Gen WMS backend — modular monolith (Inbound, Inventory, Fulfillment, Analytics, Integration)",
+  "license": "MIT",
+  "author": "MinhCreatorVN",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "build": "prisma generate",
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "devMode": "node --watch server-dev.js",
+    "test": "NODE_ENV=test node --test tests/",
+    "db:local": "node scripts/local-db.mjs",
+    "db:push": "prisma db push",
+    "db:generate": "prisma generate",
+    "db:studio": "prisma studio",
+    "docGen": "node ./src/swagger/swagger.js",
+    "postinstall": "prisma skills sync || exit 0",
+    "seed": "prisma db seed"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1156.0",
+    "@aws-sdk/s3-request-presigner": "^3.1156.0",
+    "@prisma/adapter-pg": "^7.10.0",
+    "@prisma/client": "^7.10.0",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.7.1",
+    "file-type": "^22.2.0",
+    "jsonwebtoken": "^9.0.3",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "prisma": "^7.10.0",
+    "swagger-autogen": "^2.23.7",
+    "swagger-ui-express": "^5.0.1"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^17.10.0-beta.17",
+    "pino-pretty": "^13.2.0",
+    "supertest": "^7.3.1",
+    "vercel": "^64.5.0"
+  },
+  "allowScripts": {
+    "@embedded-postgres/linux-x64@17.10.0-beta.17": true,
+    "@prisma/engines@7.10.0": true,
+    "prisma@7.10.0": true
+  }
+}

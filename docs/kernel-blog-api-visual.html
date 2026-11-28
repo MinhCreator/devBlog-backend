@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kernel Blog API — Visual Guide</title>
+<meta name="description" content="Visual guide to the Kernel Blog API: Express 5 + Prisma 7 + PostgreSQL, posts/tags/comments/discussions/profiles/auth, rate limits, error envelope, deploy.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23211c14'/%3E%3Ctext x='16' y='23' font-size='18' text-anchor='middle' fill='%23f0a832' font-family='monospace' font-weight='bold'%3EK%3C/text%3E%3C/svg%3E">
+<style>
+:root{
+  --paper:#f4eee1; --paper2:#ece3cf; --card:#faf6ec; --ink:#211c14; --ink2:#5c5344;
+  --line:#d8cbae; --line2:#c2b48f;
+  --amber:#b45309; --amber2:#92400e; --rack:#1d5c3c; --steel:#274c77; --danger:#b3261e;
+  --ok:#1d5c3c; --chip:#e9dfc8;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  --serif:"Iowan Old Style",Palatino,Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
+  --r:10px;
+}
+[data-theme="dark"]{
+  --paper:#14110c; --paper2:#1d1811; --card:#1f1a12; --ink:#f0e7d3; --ink2:#b8ab90;
+  --line:#3a3122; --line2:#55482f; --amber:#f0a832; --amber2:#ffc95e;
+  --rack:#5fd69a; --steel:#8fb6f5; --danger:#ff8a80; --ok:#5fd69a; --chip:#2a2317;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.6}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;
+  background-image:repeating-linear-gradient(0deg,transparent 0 31px,rgba(128,110,70,.12) 31px 32px);}
+a{color:var(--steel)}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px;border-radius:4px}
+/* ---- top bar ---- */
+.topbar{position:sticky;top:0;z-index:50;background:var(--ink);color:#f4eee1;border-bottom:4px solid var(--amber)}
+.topbar-inner{max-width:1180px;margin:0 auto;padding:.55rem 1rem;display:flex;gap:.8rem;align-items:center;flex-wrap:wrap}
+.stencil{font-family:var(--mono);font-weight:800;letter-spacing:.14em;text-transform:uppercase;font-size:.8rem}
+.brand{font-family:var(--serif);font-size:1.05rem;font-weight:700}
+.brand small{font-family:var(--mono);font-weight:400;font-size:.72rem;opacity:.75;letter-spacing:.08em}
+.spacer{flex:1}
+@media(max-width:520px){.topbar-inner{gap:.5rem;padding:.5rem .7rem}.brand{font-size:.92rem}.stencil{font-size:.68rem}.btn{padding:.35rem .55rem}}
+.btn{font-family:var(--mono);font-size:.78rem;font-weight:700;letter-spacing:.06em;border:2px solid currentColor;background:transparent;color:inherit;border-radius:6px;padding:.4rem .7rem;cursor:pointer}
+.btn:hover{background:var(--amber);border-color:var(--amber);color:#111}
+.btn.solid{background:var(--amber);border-color:var(--amber);color:#14110c}
+/* ---- layout ---- */
+.shell{max-width:2196px;margin:0 auto;padding:0 1rem 4rem;display:grid;grid-template-columns:250px minmax(0,1fr);gap:1.4rem}
+@media(max-width:920px){.shell{grid-template-columns:1fr}}
+.rail{position:sticky;top:64px;align-self:start;max-height:calc(100vh - 80px);overflow:auto;background:var(--card);border:2px solid var(--line2);border-radius:var(--r);margin-top:1.2rem}
+@media(max-width:920px){.rail{position:static;max-height:none}}
+.rail h2{font-family:var(--mono);font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ink2);padding:.9rem 1rem .3rem;margin:0}
+.rail ol{list-style:none;margin:0;padding:.2rem .6rem .9rem}
+.rail a{display:block;padding:.42rem .6rem;border-radius:6px;color:var(--ink);text-decoration:none;font-size:.88rem;border-left:4px solid transparent}
+.rail a span{font-family:var(--mono);font-size:.7rem;color:var(--amber2);margin-right:.45rem;font-weight:800}
+[data-theme="dark"] .rail a span{color:var(--amber)}
+.rail a[aria-current="true"]{background:var(--chip);border-left-color:var(--amber);font-weight:700}
+main{min-width:0}
+/* grid children must be allowed to shrink */
+.shell>*,.manifest-top>*,.statgrid>*,.cols>*,.rack>*,.sim>*,.steps>*{min-width:0}
+/* ---- manifest header ---- */
+.manifest{margin-top:1.2rem;background:var(--card);border:2px solid var(--line2);border-radius:12px;overflow:hidden}
+.manifest-top{display:grid;grid-template-columns:1fr auto;gap:1rem;padding:1.4rem 1.5rem;border-bottom:2px dashed var(--line2)}
+@media(max-width:640px){.manifest-top{grid-template-columns:1fr}}
+.kicker{font-family:var(--mono);font-size:.72rem;letter-spacing:.22em;text-transform:uppercase;color:var(--amber2);font-weight:800}
+[data-theme="dark"] .kicker{color:var(--amber)}
+h1{font-family:var(--serif);font-size:clamp(1.8rem,4vw,2.7rem);line-height:1.05;margin:.35rem 0 .5rem;letter-spacing:-.01em}
+.lede{max-width:62ch;color:var(--ink2);margin:0}
+.stamp{font-family:var(--mono);border:2px solid var(--rack);color:var(--rack);border-radius:8px;padding:.7rem .9rem;font-size:.75rem;line-height:1.7;transform:rotate(1.2deg);background:color-mix(in srgb,var(--card) 80%,transparent)}
+.stamp b{display:block;letter-spacing:.18em;font-size:.7rem}
+.statgrid{display:grid;grid-template-columns:repeat(6,1fr);border-top:2px solid var(--line2)}
+@media(max-width:920px){.statgrid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:520px){.statgrid{grid-template-columns:repeat(2,1fr)}}
+.stat{padding:.8rem .9rem;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.stat b{font-family:var(--mono);font-size:1.35rem;display:block}
+.stat span{font-size:.74rem;color:var(--ink2);font-family:var(--mono);letter-spacing:.06em;text-transform:uppercase}
+/* ---- sections ---- */
+section.bay{margin-top:1.4rem;background:var(--card);border:2px solid var(--line2);border-radius:12px;overflow:hidden}
+.bay-head{display:flex;gap:.9rem;align-items:baseline;padding:1rem 1.4rem;border-bottom:2px solid var(--line2);background:linear-gradient(180deg,color-mix(in srgb,var(--chip) 70%,transparent),transparent);flex-wrap:wrap}
+.bay-no{font-family:var(--mono);font-weight:800;background:var(--ink);color:var(--paper);padding:.15rem .55rem;border-radius:5px;font-size:.78rem;letter-spacing:.12em}
+.bay-head h2{font-family:var(--serif);font-size:1.4rem;margin:0}
+.bay-head p{flex-basis:100%;margin:.1rem 0 0;color:var(--ink2);font-size:.92rem;max-width:80ch}
+.bay-body{padding:1.2rem 1.4rem 1.5rem}
+@media(max-width:560px){.bay-body{padding:1rem}}
+h3{font-family:var(--mono);font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--amber2);margin:1.4rem 0 .6rem}
+[data-theme="dark"] h3{color:var(--amber)}
+h3:first-child{margin-top:0}
+/* lifecycle stepper */
+.steps{display:grid;grid-template-columns:repeat(7,1fr);gap:0;border:2px solid var(--line2);border-radius:10px;overflow:hidden}
+@media(max-width:920px){.steps{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){.steps{grid-template-columns:1fr}.step{border-right:none;border-bottom:1px solid var(--line)}.step:last-child{border-bottom:none}}
+.step{padding:.75rem .7rem;border-right:1px solid var(--line);background:transparent;cursor:pointer;text-align:left;color:var(--ink);font-family:var(--sans)}
+.step b{font-family:var(--mono);font-size:.68rem;display:block;letter-spacing:.1em;color:var(--amber2)}
+[data-theme="dark"] .step b{color:var(--amber)}
+.step strong{font-size:.86rem;display:block}
+.step small{font-size:.75rem;color:var(--ink2)}
+.step[aria-selected="true"]{background:var(--ink);color:var(--paper)}
+.step[aria-selected="true"] b,.step[aria-selected="true"] small{color:var(--amber)}
+.stepdetail{margin-top:.8rem;border:2px dashed var(--line2);border-radius:10px;padding:.9rem 1rem;font-size:.92rem}
+.stepdetail code{font-family:var(--mono);background:var(--chip);padding:.1rem .35rem;border-radius:4px;font-size:.82em}
+/* svg map */
+.mapwrap{border:2px solid var(--line2);border-radius:10px;overflow:auto;background:var(--paper2);-webkit-overflow-scrolling:touch}
+.mapwrap svg{min-width:680px;width:100%;height:auto;display:block}
+.nd{cursor:pointer}
+.nd rect{stroke-width:2}
+.nd text{font-family:var(--mono)}
+.edge{stroke:var(--ink2);stroke-width:2;fill:none;marker-end:url(#arr)}
+.toggles{display:flex;gap:.5rem;flex-wrap:wrap;margin:.7rem 0}
+.toggle{font-family:var(--mono);font-size:.75rem;border:2px solid var(--line2);border-radius:20px;padding:.25rem .7rem;background:transparent;color:var(--ink);cursor:pointer}
+.toggle[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.legend{font-family:var(--mono);font-size:.72rem;color:var(--ink2);display:flex;gap:1rem;flex-wrap:wrap}
+/* tables */
+.tblwrap{overflow-x:auto;border:2px solid var(--line2);border-radius:10px;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:.86rem;min-width:560px}
+th{font-family:var(--mono);font-size:.7rem;letter-spacing:.1em;text-transform:uppercase;text-align:left;background:var(--chip);color:var(--ink);padding:.6rem .7rem;border-bottom:2px solid var(--line2);white-space:nowrap}
+td{padding:.55rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:none}
+td code,.mono{font-family:var(--mono);font-size:.8em}
+.pill{font-family:var(--mono);font-size:.68rem;font-weight:800;letter-spacing:.06em;border-radius:4px;padding:.1rem .4rem;white-space:nowrap}
+.get{background:#dcebe1;color:#14532d}.post{background:#dbe7f7;color:#1e3a8a}.patch{background:#f3e8cf;color:#92400e}.delete{background:#f8d7d4;color:#7f1d1d}.put{background:#e9e0f5;color:#4c1d95}
+[data-theme="dark"] .get{background:#123a24;color:#8ff0b6}[data-theme="dark"] .post{background:#16294d;color:#a9c8ff}[data-theme="dark"] .patch{background:#3a2a10;color:#ffd48a}[data-theme="dark"] .delete{background:#431512;color:#ff9d94}[data-theme="dark"] .put{background:#2c2145;color:#cdb4ff}
+/* simulator */
+.rack{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.7rem;margin-top:.6rem}
+@media(max-width:700px){.rack{grid-template-columns:1fr}}
+.bin{border:2px solid var(--line2);border-radius:10px;padding:.8rem .9rem;background:var(--paper2)}
+.bin b{font-family:var(--mono);font-size:.72rem;letter-spacing:.12em;text-transform:uppercase}
+.bar{height:10px;border-radius:6px;background:var(--chip);margin:.5rem 0;overflow:hidden;border:1px solid var(--line2)}
+.bar i{display:block;height:100%;background:var(--rack)}
+.sim{display:grid;grid-template-columns:300px 1fr;gap:1rem}
+@media(max-width:800px){.sim{grid-template-columns:1fr}}
+.simform{border:2px solid var(--line2);border-radius:10px;padding:1rem;background:var(--paper2)}
+label{font-family:var(--mono);font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;display:block;margin:.7rem 0 .25rem}
+select,input{width:100%;font:inherit;padding:.5rem .6rem;border-radius:7px;border:2px solid var(--line2);background:var(--card);color:var(--ink)}
+.simout{border:2px solid var(--line2);border-radius:10px;padding:1rem;min-height:220px}
+.log{font-family:var(--mono);font-size:.8rem;background:#171310;color:#f4e9d2;border-radius:8px;padding:.8rem 1rem;white-space:pre-wrap;max-height:260px;overflow:auto}
+[data-theme="light"] .log{background:#211c14}
+.balancelines{display:flex;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
+.bal{font-family:var(--mono);font-size:.78rem;border:2px solid var(--line2);border-radius:8px;padding:.4rem .7rem;background:var(--card)}
+/* endpoint explorer */
+.tools{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:.8rem}
+.tools input{flex:2 1 200px;min-width:0;max-width:100%}
+.tools select{flex:1 1 130px;min-width:0;max-width:100%}
+@media(max-width:520px){.tools input,.tools select{flex:1 1 100%}}
+.ep{border:1px solid var(--line);border-radius:8px;margin-bottom:.5rem;overflow:hidden}
+.ep summary{cursor:pointer;padding:.55rem .7rem;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;list-style:none;min-width:0}
+.ep summary::-webkit-details-marker{display:none}
+.ep summary code{font-family:var(--mono);font-size:.8rem;overflow-wrap:anywhere;min-width:0}
+.ep .detail{padding:.6rem .8rem;border-top:1px dashed var(--line2);font-size:.86rem;min-width:0}
+pre{font-family:var(--mono);font-size:.76rem;background:var(--paper2);border:1px solid var(--line);border-radius:8px;padding:.7rem .8rem;overflow-x:auto;white-space:pre;max-width:100%}
+@media(max-width:520px){pre{font-size:.7rem;white-space:pre-wrap;overflow-wrap:anywhere}}
+.copy{font-family:var(--mono);font-size:.7rem;border:1px solid var(--line2);border-radius:5px;background:transparent;color:var(--ink);cursor:pointer;padding:.2rem .5rem}
+/* two col */
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:760px){.cols{grid-template-columns:1fr}}
+.callout{border-left:6px solid var(--amber);background:var(--paper2);padding:.7rem 1rem;border-radius:0 8px 8px 0;font-size:.9rem}
+.warn{border-left-color:var(--danger)}
+.okk{border-left-color:var(--rack)}
+footer{max-width:1180px;margin:0 auto;padding:0 1rem 3rem;color:var(--ink2);font-family:var(--mono);font-size:.75rem}
+@media print{.topbar,.rail,.tools,.toggles,.btn,.copy{display:none!important}.shell{grid-template-columns:1fr}section.bay{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner">
+  <span class="stencil">Kernel · Blog API</span>
+  <span class="brand">kernel-blog-api <small>Express 5 · Prisma 7 · PG 17 · v1.0.0</small></span>
+  <span class="spacer"></span>
+  <button class="btn" id="themeBtn" aria-pressed="false">◐ dark / light</button>
+  <a class="btn solid" style="text-decoration:none" href="#bay-endpoints">↓ endpoint index</a>
+</div></header>
+
+<div class="shell">
+<nav class="rail" aria-label="Manifest index">
+  <h2>Packing list — 9 bays</h2>
+  <ol id="toc">
+    <li><a href="#bay-run"><span>01</span>Run it</a></li>
+    <li><a href="#bay-lifecycle"><span>02</span>Request lifecycle</a></li>
+    <li><a href="#bay-map"><span>03</span>System map</a></li>
+    <li><a href="#bay-data"><span>04</span>Data model · 15 tables</a></li>
+    <li><a href="#bay-stock"><span>05</span>Post lifecycle lab</a></li>
+    <li><a href="#bay-endpoints"><span>06</span>Endpoint index · 70+</a></li>
+    <li><a href="#bay-auth"><span>07</span>Auth &amp; sessions</a></li>
+    <li><a href="#bay-errors"><span>08</span>Errors · tests</a></li>
+    <li><a href="#bay-ops"><span>09</span>Deploy &amp; next</a></li>
+  </ol>
+</nav>
+
+<main>
+<!-- COVER -->
+<div class="manifest" role="region" aria-label="Cover">
+  <div class="manifest-top">
+    <div>
+      <div class="kicker">Visual doc · docs/architecture.md + auth.md + schema.prisma + src/app.js</div>
+      <h1>One blog,<br>one process, one ledger.</h1>
+      <p class="lede">A modular Express monolith. Two entry surfaces (<span class="mono">/api</span>, <span class="mono">/api/v1</span>) share one Prisma client, one error envelope, one middleware chain — and write every change through a shaped JSON envelope (<span class="mono">{error:{code,message,details?}}</span>). Auth is bearer JWT + rotating refresh cookies; rate limits key by authenticated user id or IP+identifier. This page is the map: run it, trace a request, read the 15 tables, rehearse a post flow, then call any of the 70+ endpoints.</p>
+    </div>
+    <div class="stamp" aria-label="Shipment stamp"><b>◈ Kernel stamp</b>origin: kernel-blog-api<br>pkgs: 6 domains · 15 tables<br>handling: JWT 15m / refresh 7d<br>dock: :3000 · /api · /api/v1</div>
+  </div>
+  <div class="statgrid" role="list">
+    <div class="stat" role="listitem"><b>70+</b><span>endpoints</span></div>
+    <div class="stat" role="listitem"><b>15</b><span>tables</span></div>
+    <div class="stat" role="listitem"><b>6</b><span>domains</span></div>
+    <div class="stat" role="listitem"><b>6</b><span>enums</span></div>
+    <div class="stat" role="listitem"><b>1</b><span>prisma client</span></div>
+    <div class="stat" role="listitem"><b>1</b><span>error envelope</span></div>
+  </div>
+</div>
+
+<!-- 01 RUN -->
+<section class="bay" id="bay-run" aria-labelledby="h-run">
+  <div class="bay-head"><span class="bay-no">BAY 01</span><h2 id="h-run">Run it — three terminals</h2>
+  <p>Embedded Postgres means no local install. Copy, paste, then smoke-test.</p></div>
+  <div class="bay-body">
+    <div class="cols">
+      <div><h3>Boot</h3><pre id="bootPre">cp .env.example .env
+node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" &gt;&gt; .env
+npm install
+npm run db:local     # :5432, keep running
+npm run db:push      # create 15 tables
+npm run dev          # :3000</pre><button class="copy" data-copy="bootPre">copy</button></div>
+      <div><h3>Smoke (one shell)</h3><pre id="smokePre">BASE=http://localhost:3000
+curl -s $BASE/health
+# register → login → me → refresh → logout
+curl -s -X POST $BASE/auth/register \
+ -H 'Content-Type: application/json' \
+ -d '{"email":"demo@kernel.test","password":"secret-pass-1"}'</pre><button class="copy" data-copy="smokePre">copy</button>
+      <div class="callout okk" style="margin-top:.7rem"><strong>Expect:</strong> <span class="mono">200</span> health · <span class="mono">201</span> register · <span class="mono">200</span> login/me/refresh · <span class="mono">204</span> logout · <span class="mono">401</span> reuse after logout.</div></div>
+    </div>
+    <h3>Env vars (src/config.js)</h3>
+    <div class="tblwrap"><table><thead><tr><th>Variable</th><th>Default</th><th>Notes</th></tr></thead><tbody>
+      <tr><td><code>DATABASE_URL</code></td><td>—</td><td>Postgres string, e.g. <span class="mono">postgresql://postgres:postgres@127.0.0.1:5432/kernel</span></td></tr>
+      <tr><td><code>JWT_SECRET</code></td><td>— (required)</td><td>HS256, ≥16 chars, enforced by <span class="mono">assertAuthConfig()</span></td></tr>
+      <tr><td><code>JWT_ACCESS_TTL</code></td><td>15m</td><td>any jsonwebtoken lifetime</td></tr>
+      <tr><td><code>JWT_REFRESH_TTL_DAYS</code></td><td>7</td><td>opaque token, SHA-256 stored</td></tr>
+      <tr><td><code>BCRYPT_ROUNDS</code></td><td>10 (12+ prod)</td><td>passwords + staff PINs</td></tr>
+      <tr><td><code>PORT / CORS_ORIGIN</code></td><td>3000 / :5173</td><td>comma-separated origins allowed</td></tr>
+      <tr><td><code>RATE_LIMIT_STORE</code></td><td>postgres</td><td>shared counter store; <span class="mono">memory</span> in test</td></tr>
+      <tr><td><code>AUTHZ_MODE</code></td><td>enforce</td><td><span class="mono">log</span> shadows denials, <span class="mono">enforce</span> denies</td></tr>
+    </tbody></table></div>
+  </div>
+</section>
+
+<!-- 02 LIFECYCLE -->
+<section class="bay" id="bay-lifecycle" aria-labelledby="h-life">
+  <div class="bay-head"><span class="bay-no">BAY 02</span><h2 id="h-life">Request lifecycle — dock to shelf</h2>
+  <p>Every request travels the same conveyor in <span class="mono">src/app.js</span>. Select a station to see what it does and what it rejects. Express 5 forwards async errors — no wrapper needed.</p></div>
+  <div class="bay-body">
+    <div class="steps" role="tablist" aria-label="Middleware chain" id="steps"></div>
+    <div class="stepdetail" id="stepDetail" role="status" aria-live="polite"></div>
+    <h3>Module map</h3>
+    <div class="tblwrap"><table><thead><tr><th>Path</th><th>Job</th></tr></thead><tbody>
+      <tr><td><code>index.js</code></td><td>boot, listen, graceful shutdown (SIGINT/SIGTERM, 10s hard timeout)</td></tr>
+      <tr><td><code>src/app.js</code></td><td>chain, mounts <span class="mono">/health · /ready · /api · /api/v1</span> · 404 + error handler</td></tr>
+      <tr><td><code>src/errors.js</code></td><td><span class="mono">ApiError{status,code,message,details}</span> + factories <span class="mono">badRequest/unauthorized/forbidden/notFound/tooManyRequests</span></td></tr>
+      <tr><td><code>src/middleware/request-context.js</code></td><td>request id + correlation tracking per request</td></tr>
+      <tr><td><code>src/middleware/mutation-audit.js</code></td><td>writes an <span class="mono">AuditEvent</span> for state-changing routes</td></tr>
+      <tr><td><code>src/middleware/require-auth.js</code></td><td>verifies Bearer JWT + re-checks DB <span class="mono">isActive</span>/<span class="mono">tokenVersion</span> every request → <span class="mono">req.principal</span></td></tr>
+      <tr><td><code>src/middleware/error-handler.js</code></td><td>envelope <span class="mono">{error:{code,message,details?}}</span>; 500s logged, never leaked</td></tr>
+      <tr><td><code>src/auth/</code></td><td>register/login/refresh/logout/me/invite/access-request/password-reset/staff-login</td></tr>
+      <tr><td><code>src/wms/common.js</code></td><td><span class="mono">parsePagination/pagedResponse/assertUuid/requireString/requireEnum/toPrismaError</span> helpers</td></tr>
+      <tr><td><code>src/posts/ src/tags/ src/comments/ src/discussions/ src/profiles/</code></td><td>blog routers + service layer</td></tr>
+      <tr><td><code>prisma/schema.prisma</code></td><td>single source of truth — 15 models, 6 enums</td></tr>
+    </tbody></table></div>
+  </div>
+</section>
+
+<!-- 03 MAP -->
+<section class="bay" id="bay-map" aria-labelledby="h-map">
+  <div class="bay-head"><span class="bay-no">BAY 03</span><h2 id="h-map">System map — who talks to whom</h2>
+  <p>Ownership, not wallpaper: dashed = trust boundary, solid = deployment boundary. Toggle layers to declutter. Click a node for its contract.</p></div>
+  <div class="bay-body">
+    <div class="toggles" role="group" aria-label="Map layers">
+      <button class="toggle" aria-pressed="true" data-layer="edge">edges</button>
+      <button class="toggle" aria-pressed="true" data-layer="api">api lane</button>
+      <button class="toggle" aria-pressed="true" data-layer="data">data lane</button>
+      <button class="btn" id="resetMap" style="border-color:var(--line2)">reset view</button>
+    </div>
+    <div class="mapwrap">
+    <svg id="sysmap" viewBox="0 0 860 430" role="img" aria-label="System topology: client through Express to Postgres">
+      <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+      <g id="zoomG">
+      <rect x="20" y="30" width="820" height="370" rx="14" fill="none" stroke="var(--line2)" stroke-dasharray="8 6"/>
+      <text x="40" y="55" font-size="11" fill="var(--ink2)" letter-spacing="2">TRUST BOUNDARY — bearer token required past the dock</text>
+      <g class="nd" data-info="Client SPA / mobile app. Stores access token in memory, refresh token in HttpOnly cookie (or localStorage). Single-flight refresh on concurrent 401s." tabindex="0" role="button" aria-label="Client">
+        <rect x="45" y="150" width="130" height="90" rx="8" fill="var(--card)" stroke="var(--steel)"/><text x="60" y="175" font-size="12" font-weight="bold" fill="var(--ink)">CLIENT</text><text x="60" y="195" font-size="11" fill="var(--ink2)">SPA / mobile</text><text x="60" y="212" font-size="11" fill="var(--ink2)">:5173</text></g>
+      <g data-layer-g="edge"><path class="edge" d="M175,175 C230,175 230,140 285,140"/><path class="edge" d="M285,200 C230,200 230,215 175,215"/></g>
+      <g class="nd" data-info="src/app.js — security headers → request context → mutation audit → CORS → json(64kb) → cookies → global rate limit → routers. Serves /health and /ready. 404 catch-all → errorHandler." tabindex="0" role="button" aria-label="Express app">
+        <rect x="285" y="110" width="200" height="130" rx="8" fill="var(--ink)" stroke="var(--amber)"/><text x="300" y="135" font-size="12" font-weight="bold" fill="var(--paper)">EXPRESS APP</text><text x="300" y="155" font-size="11" fill="var(--amber)">src/app.js · :3000</text><text x="300" y="173" font-size="11" fill="#cfc6b2">headers→ctx→audit→cors→json</text><text x="300" y="190" font-size="11" fill="#cfc6b2">cookie→globalLimit→routers</text><text x="300" y="207" font-size="11" fill="#cfc6b2">/health /ready /api /api/v1</text></g>
+      <g data-layer-g="api"><g class="nd" data-info="src/auth/, src/users/, src/posts/, src/tags/, src/comments/, src/discussions/, src/profiles/, src/audit/, src/notification/. All state-changing routes requireAuth; writes limited by tier." tabindex="0" role="button" aria-label="API routers">
+        <rect x="530" y="80" width="280" height="120" rx="8" fill="var(--card)" stroke="var(--rack)"/><text x="545" y="105" font-size="12" font-weight="bold" fill="var(--ink)">API · 70+ ENDPOINTS</text><text x="545" y="125" font-size="11" fill="var(--ink2)">auth · users · posts · tags</text><text x="545" y="142" font-size="11" fill="var(--ink2)">comments · discussions · profiles</text><text x="545" y="160" font-size="11" fill="var(--ink2)">audit · notification</text><text x="545" y="178" font-size="11" fill="var(--ink2)">mounted under /api + /api/v1</text></g></g>
+      <g data-layer-g="data"><g class="nd" data-info="src/prisma.js — ONE shared PrismaClient over @prisma/adapter-pg (PostgreSQL / Supabase pgbouncer). Pool × node count must stay under PG max_connections; add PgBouncer beyond a few nodes." tabindex="0" role="button" aria-label="Prisma">
+        <rect x="285" y="280" width="200" height="60" rx="8" fill="var(--card)" stroke="var(--steel)"/><text x="300" y="303" font-size="12" font-weight="bold" fill="var(--ink)">PRISMA CLIENT ×1</text><text x="300" y="322" font-size="11" fill="var(--ink2)">@prisma/adapter-pg</text></g>
+      <g class="nd" data-info="PostgreSQL 17 — Users, Posts, Tags, Comments, Reactions, Follows, Discussions, plus auth models (RefreshToken, PasswordResetToken, Invite, AccessRequest, AuditEvent, Notification, FileUpload, RateLimitCounter). camelCase API ↔ snake_case tables via @map." tabindex="0" role="button" aria-label="Postgres">
+        <rect x="530" y="210" width="280" height="100" rx="8" fill="var(--rack)" stroke="var(--rack)"/><text x="545" y="233" font-size="12" font-weight="bold" fill="#fff">POSTGRESQL · 15 TABLES</text><text x="545" y="252" font-size="11" fill="#e8f3ec">snake_case · @map · pgbouncer</text><text x="545" y="270" font-size="11" fill="#e8f3ec">15 models · 6 enums</text></g>
+      <g data-layer-g="edge"><path class="edge" d="M485,140 C510,140 510,130 530,130"/><path class="edge" d="M485,200 C510,200 510,250 530,250"/></g>
+      <g data-layer-g="edge"><path class="edge" d="M385,240 L385,280"/><path class="edge" d="M385,340 L385,210"/></g>
+      </g>
+    </svg>
+    </div>
+    <p class="legend"><span>─▶ request / response</span><span>▭ ink = runtime</span><span>▭ rack = data store</span><span>▭ green = api lane</span><span>▭ dashed = trust boundary</span></p>
+    <div class="stepdetail" id="mapDetail" role="status" aria-live="polite">Select a node — its contract appears here.</div>
+    <h3>Design conventions</h3>
+    <div class="cols">
+      <div class="callout">Route files export a named <span class="mono">Router</span> mounted in <span class="mono">src/app.js</span>. Thin routers: validate → Prisma → respond.</div>
+      <div class="callout okk">Errors use <span class="mono">ApiError</span> → JSON <span class="mono">{error:{code,message,details?}}</span>. Validation carries <span class="mono">details:[{field,message}]</span> so forms can underline fields.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 DATA -->
+<section class="bay" id="bay-data" aria-labelledby="h-data">
+  <div class="bay-head"><span class="bay-no">BAY 04</span><h2 id="h-data">Data model — 15 tables</h2>
+  <p>Users + posts + tags + comments + reactions + follows + discussions, plus auth models (refresh tokens, invites, access requests, audit events, notifications, file uploads, rate-limit counters). camelCase API ↔ snake_case tables via <span class="mono">@map</span>.</p></div>
+  <div class="bay-body">
+    <h3>All 15 tables</h3>
+    <div class="tblwrap"><table><thead><tr><th>Table</th><th>Key design points</th></tr></thead><tbody id="tableBody"></tbody></table></div>
+    <h3>Enums are Postgres-native</h3>
+    <p style="font-size:.9rem"><span class="pill put">PostStatus</span> DRAFT · PUBLISHED &nbsp; <span class="pill post">ReactionType</span> LIKE · LOVE &nbsp; <span class="pill get">Role</span> ADMIN · OPERATOR · VIEWER &nbsp; <span class="pill patch">file_upload_status</span> PENDING · COMPLETED · FAILED · EXPIRED &nbsp; <span class="pill delete">image_purpose</span> PRODUCT_PHOTO · AVATAR</p>
+  </div>
+</section>
+
+<!-- 05 LAB -->
+<section class="bay" id="bay-stock" aria-labelledby="h-lab">
+  <div class="bay-head"><span class="bay-no">BAY 05</span><h2 id="h-lab">Post lifecycle lab — rehearse before you curl</h2>
+  <p>Draft → publish → react → comment → follow. Try to publish a post with an empty title — the whole write validates and rejects.</p></div>
+  <div class="bay-body"><div class="sim">
+    <form class="simform" id="labForm">
+      <label for="labAction">Action</label>
+      <select id="labAction"><option>Create post (draft)</option><option>Publish post</option><option>Add reaction</option><option>Add comment</option><option>Follow author</option></select>
+      <label for="labTitle">Title</label>
+      <input id="labTitle" type="text" value="Kernel 101: Getting started">
+      <label for="labBody">Body (first 60 chars)</label>
+      <input id="labBody" type="text" value="A quick tour of the Kernel blog API...">
+      <div style="display:flex;gap:.5rem;margin-top:.9rem">
+        <button class="btn solid" type="submit">▶ post action</button>
+        <button class="btn" type="button" id="labReset">reset</button>
+      </div>
+    </form>
+    <div class="simout">
+      <div class="balancelines" id="labBal"></div>
+      <div class="log" id="labLog" aria-live="polite">ready — choose an action and post it.</div>
+    </div>
+  </div></div>
+</section>
+
+<!-- 06 ENDPOINTS -->
+<section class="bay" id="bay-endpoints" aria-labelledby="h-ep">
+  <div class="bay-head"><span class="bay-no">BAY 06</span><h2 id="h-ep">Endpoint index — 70+ routes</h2>
+  <p>Every state-changing route needs <span class="mono">Authorization: Bearer &lt;accessToken&gt;</span> or a valid refresh cookie. Lists return <span class="mono">{data, meta:{total,page,limit,pages}}</span> with <span class="mono">?page ?limit</span> (20 default, 100 max). IDs are UUIDs. Expand a row for its curl.</p></div>
+  <div class="bay-body">
+    <div class="tools">
+      <input id="epSearch" type="search" placeholder="filter — try ‘slug’, ‘follow’, ‘logout’, ‘summary’…" aria-label="Filter endpoints">
+      <select id="epMethod" aria-label="Filter by method"><option value="">all methods</option><option>GET</option><option>POST</option><option>PATCH</option><option>PUT</option><option>DELETE</option></select>
+      <select id="epDomain" aria-label="Filter by domain"><option value="">all domains</option><option>auth</option><option>users</option><option>posts</option><option>tags</option><option>comments</option><option>discussions</option><option>profiles</option><option>audit</option><option>notification</option></select>
+    </div>
+    <p class="legend" id="epCount" role="status"></p>
+    <div id="epList"></div>
+  </div>
+</section>
+
+<!-- 07 AUTH -->
+<section class="bay" id="bay-auth" aria-labelledby="h-auth">
+  <div class="bay-head"><span class="bay-no">BAY 07</span><h2 id="h-auth">Auth &amp; sessions — the key cabinet</h2>
+  <p>Short JWT access token + rotating opaque refresh (HttpOnly cookie). Reuse of a revoked token burns the whole family. Full flow: auth.md §3.</p></div>
+  <div class="bay-body">
+    <div class="cols">
+      <div><h3>Token flow</h3><pre>register / login
+  ▼  bcrypt verify
+{ access JWT 15m, refresh opaque 7d }
+  ├─► Bearer &lt;access&gt; → /me, /api/posts, /api/comments…
+  └─► POST /auth/refresh {refresh}
+        valid   → rotate, new pair
+        revoked → REUSE → revoke ALL → 401
+        expired → revoke ALL → 401
+POST /auth/logout → 204 (idempotent)</pre></div>
+      <div><h3>Payload &amp; storage</h3><pre>{
+  "sub": "&lt;user uuid&gt;",
+  "email": "ana@kernel.test",
+  "role": "OPERATOR",
+  "iss": "kernel-auth"
+}</pre>
+      <div class="callout">Access in <strong>memory only</strong>; refresh in HttpOnly cookie. Boot: refresh once → <span class="mono">GET /auth/me</span>. 401 → clear + <span class="mono">/auth/login</span>. Hardened setup: <span class="mono">SameSite=Strict</span>, Secure in production.</div></div>
+    </div>
+    <div class="callout warn" style="margin-top:.8rem"><strong>No user enumeration:</strong> unknown email, wrong password and inactive account all return <span class="mono">401 Invalid email or password</span>. Refresh hashes are SHA-256 — a DB leak is not a token leak.</div>
+  </div>
+</section>
+
+<!-- 08 ERRORS -->
+<section class="bay" id="bay-errors" aria-labelledby="h-err">
+  <div class="bay-head"><span class="bay-no">BAY 08</span><h2 id="h-err">Errors &amp; tests — what failure looks like</h2>
+  <p>One envelope everywhere: <span class="mono">{error:{code,message,details?}}</span>. Validation throws with field details; Prisma codes map in one helper.</p></div>
+  <div class="bay-body">
+    <div class="tblwrap"><table><thead><tr><th>HTTP</th><th>code</th><th>Typical cause</th></tr></thead><tbody>
+      <tr><td><code>400</code></td><td><code>VALIDATION_ERROR</code></td><td>missing field, bad UUID/enum, empty title/body, P2003 FK</td></tr>
+      <tr><td><code>400</code></td><td><code>INVALID_JSON</code></td><td>malformed body</td></tr>
+      <tr><td><code>401</code></td><td><code>UNAUTHORIZED</code></td><td>no/malformed/expired bearer · bad login · revoked refresh</td></tr>
+      <tr><td><code>403</code></td><td><code>FORBIDDEN</code></td><td>VIEWER on ADMIN/OPERATOR writes · editing another user's post</td></tr>
+      <tr><td><code>404</code></td><td><code>NOT_FOUND</code></td><td>unknown id/route · P2025</td></tr>
+      <tr><td><code>409</code></td><td><code>CONFLICT</code></td><td>dup email, handle, slug · P2002</td></tr>
+      <tr><td><code>413</code></td><td><code>PAYLOAD_TOO_LARGE</code></td><td>JSON body &gt; 64 KB</td></tr>
+      <tr><td><code>429</code></td><td><code>TOO_MANY_REQUESTS</code></td><td>read/write/txn-write/global tier exceeded (draft-8 <span class="mono">RateLimit-*</span> headers)</td></tr>
+      <tr><td><code>500</code></td><td><code>INTERNAL_ERROR</code></td><td>logged server-side, never leaked</td></tr>
+    </tbody></table></div>
+    <h3>Testing — node:test + supertest + embedded PG</h3>
+    <div class="cols">
+      <div><pre>npm test                          # all of tests/
+node --test tests/auth.test.js   # one file
+node --test --test-name-pattern="logout" tests/</pre></div>
+      <div class="callout">Harness (<span class="mono">tests/helpers/db.js</span>): boot PG on <span class="mono">5600+pid%300</span> → set env → <span class="mono">prisma db push</span> → dynamic <span class="mono">import()</span> app <em>after</em> env. One DB per file. Always <span class="mono">$disconnect + stop()</span> in <span class="mono">after()</span>. Auth matrix (auth.md): login failure → 401 generic, refresh reuse → family revoked → 401.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 09 OPS -->
+<section class="bay" id="bay-ops" aria-labelledby="h-ops">
+  <div class="bay-head"><span class="bay-no">BAY 09</span><h2 id="h-ops">Deploy &amp; next — out the dock door</h2>
+  <p>Same process, same DB, same bearer tokens for the blog. Swagger: run <span class="mono">npm run docGen</span>, verify at <span class="mono">/api-docs</span>.</p></div>
+  <div class="bay-body">
+    <div class="cols">
+      <div><h3>Release steps</h3><pre>npm ci
+npm run db:generate
+npm run db:push     # once per deploy, before traffic
+npm start           # node index.js (pm2 / systemd / docker)</pre>
+      <div class="callout okk">Graceful: SIGINT/SIGTERM drains, disconnects Prisma, 10s hard timeout — safe for <span class="mono">pm2 reload</span> and rolling restarts.</div></div>
+      <div><h3>Gap list → roadmap (arch §5)</h3>
+        <div class="tblwrap"><table style="min-width:0"><thead><tr><th>Concern</th><th>Now</th><th>Next</th></tr></thead><tbody>
+          <tr><td>RBAC</td><td><span class="mono">requirePermission</span> on writes</td><td>scope by <span class="mono">req.principal</span> + PG RLS</td></tr>
+          <tr><td>Scoping</td><td>no row-level scoping yet</td><td>scope by <span class="mono">req.auth</span> + PG RLS</td></tr>
+          <tr><td>Throttle</td><td>global + per-route tiers</td><td>tune per-env via <span class="mono">RATE_LIMIT_*</span>; shared store for multi-replica</td></tr>
+          <tr><td>Audit</td><td>mutation audit on writes</td><td><span class="mono">auth_events</span> table</td></tr>
+          <tr><td>Migrations</td><td><span class="mono">db push</span></td><td><span class="mono">migrate deploy</span> pre-shared-DB</td></tr>
+          <tr><td>Tests</td><td>auth + rate-limit + upload</td><td><span class="mono">tests/wms.test.js</span> decompose per wms.md §8</td></tr>
+        </tbody></table></div>
+      </div>
+    </div>
+    <h3>Frontend handshake (auth.md §9)</h3>
+    <p style="font-size:.9rem;max-width:90ch">Reuse the <span class="mono">apiFetch</span> client — blog calls are identical: <span class="mono">apiFetch&lt;T&gt;("/api/posts",…)</span> with the paged envelope. Single-flight refresh shares one <span class="mono">POST /auth/refresh</span> across concurrent 401s, then retries once.</p>
+  </div>
+</section>
+
+</main>
+</div>
+
+<footer>kernel-blog-api visual manifest · generated from architecture.md · auth.md · schema.prisma · open directly, no build · print-friendly</footer>
+<script>
+(function(){
+"use strict";
+var root=document.documentElement;
+/* theme */
+var tb=document.getElementById('themeBtn');
+function setTheme(t){root.setAttribute('data-theme',t);tb.setAttribute('aria-pressed',t==='dark'?'true':'false');try{localStorage.setItem('kernel-doc-theme',t)}catch(e){}}
+try{var saved=localStorage.getItem('kernel-doc-theme');if(saved)setTheme(saved);}catch(e){}
+tb.addEventListener('click',function(){setTheme(root.getAttribute('data-theme')==='dark'?'light':'dark')});
+
+/* copy buttons */
+document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',function(){
+  var el=document.getElementById(b.getAttribute('data-copy'));var t=el?el.innerText:'';
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){b.textContent='copied ✓';setTimeout(function(){b.textContent='copy'},1200)})
+  else{b.textContent='select + ⌘C';}
+}})});
+
+/* lifecycle stepper */
+var STEPS=[
+ ['01','Security headers','X-Content-Type-Options · X-Frame-Options DENY · Referrer-Policy','Hardens every response. No body needed.','None — always runs.'],
+ ['02','Request context','requestContext middleware','Assigns a request id + correlation id; logged with every line.','None.'],
+ ['03','Mutation audit','mutationAudit middleware','Writes an AuditEvent for every state-changing request (POST/PATCH/PUT/DELETE).','Write failures are recorded, never block the request.'],
+ ['04','CORS + json + cookies','cors(origin,credentials) → express.json(64kb) → cookieParser','Echoes only listed origins; parses JSON bodies; reads refresh cookie.','Oversize → 413 PAYLOAD_TOO_LARGE · malformed → 400 INVALID_JSON.'],
+ ['05','Global rate limit','globalLimiter 1000/15min','DoS net keyed by authenticated user id or IP+email. Health and /api-docs skipped.','Overrun → 429 TOO_MANY_REQUESTS · draft-8 headers.'],
+ ['06','Routers','/api + /api/v1','Mounts auth, users, posts, tags, comments, discussions, profiles, audit, notification.','404 → shaped NOT_FOUND, not an HTML page.'],
+ ['07','Error handler','errorHandler','ApiError → {error:{code,message,details?}}; anything else → 500 INTERNAL_ERROR, logged, never leaked.','Validation carries details:[{field,message}] so forms can underline fields.']
+];
+var stepsEl=document.getElementById('steps'),det=document.getElementById('stepDetail');
+STEPS.forEach(function(s,i){
+  var b=document.createElement('button');b.className='step';b.setAttribute('role','tab');
+  b.setAttribute('aria-selected',i===3?'true':'false');
+  b.innerHTML='<b>'+s[0]+' · '+s[1]+'</b><strong>'+s[2]+'</strong><small>'+s[3]+'</small>';
+  b.addEventListener('click',function(){select(i)});
+  b.addEventListener('keydown',function(e){if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();select((i+(e.key==='ArrowRight'?1:STEPS.length-1))%STEPS.length);stepsEl.children[(i+(e.key==='ArrowRight'?1:STEPS.length-1))%STEPS.length].focus()}});
+  stepsEl.appendChild(b);
+});
+function select(i){
+  Array.prototype.forEach.call(stepsEl.children,function(c,j){c.setAttribute('aria-selected',j===i?'true':'false')});
+  det.innerHTML='<strong>'+STEPS[i][0]+' · '+STEPS[i][1]+' — <code>'+STEPS[i][2]+'</code></strong><br>'+STEPS[i][3]+'<br><span style="color:var(--ink2)">Rejects: '+STEPS[i][4]+'</span>';
+}
+select(3);
+
+/* map toggles + node info */
+var mapDet=document.getElementById('mapDetail');
+document.querySelectorAll('.toggle').forEach(function(t){t.addEventListener('click',function(){
+  var on=t.getAttribute('aria-pressed')==='true';t.setAttribute('aria-pressed',on?'false':'true');
+  var layer=t.getAttribute('data-layer');
+  document.querySelectorAll('[data-layer-g="'+layer+'"]').forEach(function(g){g.style.display=on?'none':''});
+  if(layer==='edge'){document.querySelectorAll('#sysmap .edge').forEach(function(p){p.style.display=on?'none':''})}
+})});
+document.getElementById('resetMap').addEventListener('click',function(){
+  document.querySelectorAll('.toggle').forEach(function(t){t.setAttribute('aria-pressed','true')});
+  document.querySelectorAll('[data-layer-g]').forEach(function(g){g.style.display=''});
+  document.querySelectorAll('#sysmap .edge').forEach(function(p){p.style.display=''});
+});
+document.querySelectorAll('#sysmap .nd').forEach(function(n){
+  function show(){mapDet.innerHTML='<strong>'+(n.getAttribute('aria-label')||'node')+'</strong> — '+n.getAttribute('data-info');
+    document.querySelectorAll('#sysmap .nd rect').forEach(function(r){r.style.strokeWidth='2'});
+    var r=n.querySelector('rect');if(r)r.style.strokeWidth='5';}
+  n.addEventListener('click',show);
+  n.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();show()}});
+});
+
+/* table data */
+var TABLES=[
+ ['users','id · email · passwordHash · firstName · lastName · handle (@unique) · role · isActive · tokenVersion · name · bio · location · website · github · twitter · avatarUrl'],
+ ['posts','id · slug (@unique) · title · dek? · body · coverSeed? · coverAlt? · status DRAFT|PUBLISHED · publishedAt? · authorId → users · readMinutes · reactionCount · commentCount · isFeatured · isStaffPick'],
+ ['tags','id · slug (@unique) · label · description? · tone · posts PostTag[]'],
+ ['post_tag','postId · tagId (@@id composite) — many-to-many join'],
+ ['comments','id · postId → posts · authorId → users · parentId? → comments (self-relation) · body · reactionCount · replies'],
+ ['reactions','id · userId → users · postId? → posts · commentId? → comments · type LIKE|LOVE · @@unique(user,post) · @@unique(user,comment)'],
+ ['follows','id · followerId → users (Following) · followingId → users (FollowedBy) · @@unique(follower,following)'],
+ ['discussions','id · title · authorId → users · tagSlugs String[] · isAnswered · replyCount · activity? · replies'],
+ ['discussion_reply','id · discussionId → discussions · authorId → users · body'],
+ ['refresh_tokens','token_hash SHA-256 (@unique) · userId → users · expiry · revoked_at · cascade on user'],
+ ['password_reset_tokens','token_hash (@unique) · userId → users · expiry'],
+ ['invites','token (@unique) · email · inviterId → users · expiry · accepted_at'],
+ ['access_requests','id · email · message? · status · decided_by? → users · decided_at'],
+ ['audit_events','id · action · entityType · entityId · actorId? → users · before · after · createdAt'],
+ ['notifications','id · userId → users · type · read · createdAt'],
+ ['file_uploads','id · purpose · contentType · sizeBytes · storagePath (@unique → R2 key) · status PENDING|COMPLETED|FAILED|EXPIRED · expiresAt · uploaderId → users']
+];
+document.getElementById('tableBody').innerHTML=TABLES.map(function(r){return '<tr><td><code>'+r[0]+'</code></td><td>'+r[1]+'</td></tr>'}).join('');
+
+/* endpoint index */
+var EPS=[
+ ['auth','GET','/health','liveness — {status,uptime}','curl $BASE/health'],
+ ['auth','GET','/ready','readiness — DB ping','curl $BASE/ready'],
+ ['auth','POST','/auth/register','email+password(8–128)→201 user+pair · 409 dup','curl -X POST $BASE/auth/register -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test","password":"secret-pass-1"}\''],
+ ['auth','POST','/auth/login','→200 user+pair · 401 generic either way','curl -X POST $BASE/auth/login -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test","password":"secret-pass-1"}\''],
+ ['auth','GET','/auth/me','needs Bearer → {user}','curl $BASE/auth/me -H "Authorization: Bearer $ACCESS"'],
+ ['auth','POST','/auth/refresh','{refreshToken}→rotated pair · reuse burns family→401','curl -X POST $BASE/auth/refresh -H \'Content-Type: application/json\' -d \'{"refreshToken":"$REFRESH"}\''],
+ ['auth','POST','/auth/logout','{refreshToken}→204 idempotent','curl -X POST $BASE/auth/logout -H \'Content-Type: application/json\' -d \'{"refreshToken":"$REFRESH"}\''],
+ ['auth','POST','/auth/request-access','→202 PENDING · no user enumeration','curl -X POST $BASE/auth/request-access -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test"}\''],
+ ['auth','POST','/auth/invites','auth + user:invite →201 invite (+devUrl locally)','curl -X POST $BASE/auth/invites -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"email":"new@kernel.test"}\''],
+ ['auth','POST','/auth/accept-invite','{token,password}→201 user+pair','curl -X POST $BASE/auth/accept-invite -H \'Content-Type: application/json\' -d \'{"token":"$TOKEN","password":"secret-pass-1"}\'"],
+ ['auth','POST','/auth/forgot-password','→202 ACCEPTED · reset link (demo only)','curl -X POST $BASE/auth/forgot-password -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test"}\''],
+ ['auth','POST','/auth/reset-password','{token,newPassword}→{status:OK}','curl -X POST $BASE/auth/reset-password -H \'Content-Type: application/json\' -d \'{"token":"$TOKEN","newPassword":"new-pass-1"}\'"],
+ ['auth','POST','/auth/logout-all','auth → revoke all sessions, new tokenVersion','curl -X POST $BASE/auth/logout-all -H "Authorization: Bearer $ACCESS"'],
+ ['auth','POST','/auth/staff-login','{staffId,pin}→201 session · staff route','curl -X POST $BASE/auth/staff-login -H \'Content-Type: application/json\' -d \'{"staffId":"S","pin":"1234"}\''],
+ ['users','GET','/users/:id','auth → user by id','curl $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],
+ ['users','PATCH','/users/:id','auth, owner or ADMIN → partial update','curl -X PATCH $BASE/users/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"bio":"Kernel contributor"}\''],
+ ['users','DELETE','/users/:id','auth, owner or ADMIN → delete','curl -X DELETE $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],
+ ['users','POST','/users/:id/revoke-sessions','auth → revoke all user sessions','curl -X POST $BASE/users/ID/revoke-sessions -H "Authorization: Bearer $ACCESS"'],
+ ['posts','GET','/posts','?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit → paged','curl "$BASE/posts?tag=kernel&page=1&limit=20"'],
+ ['posts','GET','/posts/:slug','published post by slug','curl $BASE/posts/my-first-post'],
+ ['posts','GET','/posts/me','auth → author\'s own posts incl. drafts','curl $BASE/posts/me -H "Authorization: Bearer $ACCESS"'],
+ ['posts','POST','/posts','auth + write tier →201 {title,body,dek?,coverSeed?,coverAlt?,readMinutes?,isFeatured?,isStaffPick?,status,tags[]}','curl -X POST $BASE/posts -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"title":"Kernel 101","body":"…","status":"DRAFT","tags":["kernel"]}\''],
+ ['posts','PATCH','/posts/:id','auth, owner or ADMIN → partial update','curl -X PATCH $BASE/posts/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"status":"PUBLISHED"}\''],
+ ['posts','DELETE','/posts/:id','auth, owner or ADMIN → 204','curl -X DELETE $BASE/posts/ID -H "Authorization: Bearer $ACCESS"'],
+ ['posts','POST','/posts/:id/reactions','auth + write tier → {type:LIKE|LOVE}','curl -X POST $BASE/posts/ID/reactions -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"type":"LIKE"}\''],
+ ['tags','GET','/tags','?page ?limit → paged','curl "$BASE/tags?page=1&limit=20"'],
+ ['tags','GET','/tags/:slug','tag by slug','curl $BASE/tags/kernel'],
+ ['comments','GET','/posts/:postId/comments','?page ?limit → paged top-level + replies','curl "$BASE/posts/PID/comments?page=1&limit=20"'],
+ ['comments','POST','/comments','auth + write tier →201 {postId,body,parentId?}','curl -X POST $BASE/comments -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"postId":"P","body":"Great post!"}\''],
+ ['comments','POST','/comments/:id/reactions','auth + write tier → toggle LIKE','curl -X POST $BASE/comments/CID/reactions -H "Authorization: Bearer $ACCESS"'],
+ ['discussions','GET','/discussions','?tag ?answered ?page ?limit → paged','curl "$BASE/discussions?answered=false&page=1&limit=20"'],
+ ['discussions','GET','/discussions/:id','with replies','curl $BASE/discussions/ID'],
+ ['discussions','POST','/discussions','auth + write tier →201 {title,tagSlugs[]}','curl -X POST $BASE/discussions -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"title":"Help with Prisma","tagSlugs":["kernel","prisma"]}\''],
+ ['discussions','POST','/discussions/:id/replies','auth + write tier →201 {body}','curl -X POST $BASE/discussions/ID/replies -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"body":"Try db push"}\''],
+ ['profiles','GET','/profiles/:handle','public profile + recent posts + isFollowing','curl $BASE/profiles/ana'],
+ ['profiles','POST','/profiles/:handle/follow','auth + write tier →201 following','curl -X POST $BASE/profiles/ana/follow -H "Authorization: Bearer $ACCESS"'],
+ ['profiles','DELETE','/profiles/:handle/follow','auth → 204 unfollow','curl -X DELETE $BASE/profiles/ana/follow -H "Authorization: Bearer $ACCESS"']
+];
+var epList=document.getElementById('epList'),epCount=document.getElementById('epCount'),
+    sIn=document.getElementById('epSearch'),mSel=document.getElementById('epMethod'),dSel=document.getElementById('epDomain');
+function renderEP(){
+  var q=(sIn.value||'').toLowerCase(),m=mSel.value,d=dSel.value,n=0;
+  epList.innerHTML='';
+  EPS.forEach(function(e){
+    var dom=e[0],meth=e[1],path=e[2],desc=e[3];
+    if(m&&meth!==m)return;if(d&&dom!==d)return;
+    if(q&&(path+' '+desc+' '+dom+' '+meth).toLowerCase().indexOf(q)<0)return;
+    n++;
+    var dEl=document.createElement('details');dEl.className='ep';
+    var curl=e[4]||('curl $BASE'+path+' -H "Authorization: Bearer $ACCESS"');
+    dEl.innerHTML='<summary><span class="pill '+meth.toLowerCase()+'">'+meth+'</span><code>'+path+'</code><span style="font-size:.75rem;color:var(--ink2)">'+dom+'</span></summary>'+
+      '<div class="detail">'+desc+'<pre>'+curl.replace(/</g,'&lt;')+'</pre><button class="copy">copy curl</button></div>';
+    epList.appendChild(dEl);
+  });
+  epCount.textContent='showing '+n+' of '+EPS.length+' routes · lists paged {data, meta} · detail routes include relations';
+  epList.querySelectorAll('.copy').forEach(function(b){b.addEventListener('click',function(){
+    var pre=b.previousElementSibling;var t=pre?pre.innerText:'';
+    if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){b.textContent='copied ✓';setTimeout(function(){b.textContent='copy curl'},1200)});
+  })});
+}
+sIn.addEventListener('input',renderEP);mSel.addEventListener('change',renderEP);dSel.addEventListener('change',renderEP);
+renderEP();
+
+/* post lifecycle lab simulator */
+var labLog=document.getElementById('labLog'),labBal=document.getElementById('labBal');
+var state={draft:false,published:false,reaction:false,comment:false,follow:false};
+function say(s){var lines=labLog.textContent.split('\n');lines.push(s);if(lines.length>14)lines=lines.slice(lines.length-14);labLog.textContent=lines.join('\n');labLog.scrollTop=labLog.scrollHeight}
+function paintBal(){labBal.innerHTML='<span class="bal">draft '+(state.draft?'✓':'—')+'</span><span class="bal">published '+(state.published?'✓':'—')+'</span><span class="bal">reaction '+(state.reaction?'✓':'—')+'</span><span class="bal">comment '+(state.comment?'✓':'—')+'</span><span class="bal">follow '+(state.follow?'✓':'—')+'</span>'}
+paintBal();
+document.getElementById('labForm').addEventListener('submit',function(e){
+  e.preventDefault();
+  var action=document.getElementById('labAction').value,title=document.getElementById('labTitle').value,body=document.getElementById('labBody').value;
+  if(!title.trim()){say('✕ 400 VALIDATION_ERROR — title is required');return}
+  if(!body.trim()){say('✕ 400 VALIDATION_ERROR — body is required');return}
+  var ok=true,msg='';
+  if(action==='Create post (draft)'){state.draft=true;state.published=false;msg='OK 201 Create post — status DRAFT, slug generated from title'}
+  else if(action==='Publish post'){if(!state.draft){ok=false;msg='400 — create a draft first'}else{state.published=true;msg='OK 200 Publish post — status PUBLISHED, publishedAt set'}}
+  else if(action==='Add reaction'){if(!state.published){ok=false;msg='404 — post not found / not published'}else{state.reaction=true;msg='OK 200 Reaction added — type LIKE'}}
+  else if(action==='Add comment'){if(!state.published){ok=false;msg='404 — post not found / not published'}else{state.comment=true;msg='OK 201 Comment created — parentId null'}}
+  else if(action==='Follow author'){if(!state.published){ok=false;msg='404 — author not found'}else{state.follow=true;msg='OK 201 Follow created — isFollowing true'}}
+  say((ok?'✓ ':'✕ ')+action+' → '+msg);
+  paintBal();
+});
+document.getElementById('labReset').addEventListener('click',function(){state={draft:false,published:false,reaction:false,comment:false,follow:false};paintBal();labLog.textContent='ready — choose an action and post it.'});
+
+/* toc active */
+var tocLinks=Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+var secs=tocLinks.map(function(a){return document.querySelector(a.getAttribute('href'))});
+function onScroll(){
+  var y=window.scrollY+140,cur=0;
+  secs.forEach(function(s,i){if(s&&s.offsetTop<=y)cur=i});
+  tocLinks.forEach(function(a,i){if(i===cur)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current')});
+}
+window.addEventListener('scroll',onScroll,{passive:true});onScroll();
+})();
+</script>
+</body>
+</html>
+<script>
+(function(){
+"use strict";
+var root=document.documentElement;
+var tb=document.getElementById('themeBtn');
+function setTheme(t){root.setAttribute('data-theme',t);tb.setAttribute('aria-pressed',t==='dark'?'true':'false');try{localStorage.setItem('kernel-doc-theme',t)}catch(e){}}
+try{var saved=localStorage.getItem('kernel-doc-theme');if(saved)setTheme(saved);}catch(e){}
+tb.addEventListener('click',function(){setTheme(root.getAttribute('data-theme')==='dark'?'light':'dark')});
+})();
+</script>
+</body>
+</html>

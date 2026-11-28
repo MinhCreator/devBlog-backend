@@ -1,0 +1,12 @@
+node_modules/
+.env
+.pgdata/
+coverage/
+*.log
+.agents/
+.pgdata/
+.playwright-mcp/
+skill-lock.json
+firebaseSnippets.md
+.vercel
+src/swagger/swagger-output.json

@@ -1,0 +1,382 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==============================
+// ENUMS (auth + blog only)
+// ==============================
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  VIEWER
+
+  @@map("Role")
+}
+
+enum FileUploadStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  EXPIRED
+
+  @@map("file_upload_status")
+}
+
+enum ImagePurpose {
+  POST_COVER
+  POST_IMAGE
+  AVATAR
+
+  @@map("image_purpose")
+}
+
+enum PostStatus {
+  DRAFT
+  PUBLISHED
+
+  @@map("post_status")
+}
+
+enum ReactionType {
+  LIKE
+  LOVE
+
+  @@map("reaction_type")
+}
+
+// ==============================
+// IDENTITY & AUTHORIZATION
+// ==============================
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  passwordHash     String    @map("password_hash")
+  firstName        String?   @map("first_name")
+  lastName         String?   @map("last_name")
+  role             UserRole  @default(VIEWER)
+  isActive         Boolean   @default(true) @map("is_active")
+  tokenVersion     Int       @default(0) @map("token_version")
+  lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz
+  failedLoginCount Int       @default(0) @map("failed_login_count")
+  lockedUntil      DateTime? @map("locked_until") @db.Timestamptz
+
+  // --- Blog profile fields (Kernel community) ---
+  name        String?   @map("name")
+  handle      String?   @unique @map("handle")
+  bio         String?   @map("bio")
+  location    String?   @map("location")
+  website     String?   @map("website")
+  github      String?   @map("github")
+  twitter     String?   @map("twitter")
+  avatarUrl   String?   @map("avatar_url")
+
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  refreshTokens      RefreshToken[]
+  passwordResets     PasswordResetToken[]
+  fileUploads        FileUpload[]
+  auditEvents        AuditEvent[] @relation("AuditActorUser")
+  notifications      Notification[]
+  followers          Follow[] @relation("Following")
+  following          Follow[] @relation("Follower")
+  posts              Post[]
+  comments           Comment[]
+  discussions        Discussion[]
+  discussionReplies  DiscussionReply[]
+  reactions          Reaction[]
+  invites            Invite[]
+  reviewedAccessRequests AccessRequest[] @relation("AccessRequestReviewer")
+
+  @@index([handle])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenVersion Int   @default(0) @map("token_version")
+  expiresAt DateTime @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+model Invite {
+  id          String   @id @default(uuid()) @db.Uuid
+  email       String
+  role        UserRole @default(VIEWER)
+  tokenHash   String   @unique @map("token_hash")
+  invitedById String?  @map("invited_by_id") @db.Uuid
+  invitedBy   User?    @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+  expiresAt   DateTime @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([email])
+  @@map("invites")
+}
+
+model AccessRequest {
+  id          String   @id @default(uuid()) @db.Uuid
+  email       String   @unique
+  firstName   String?  @map("first_name")
+  lastName    String?  @map("last_name")
+  reason      String?  @db.Text
+  status      String   @default("PENDING")
+  reviewedById String? @map("reviewed_by_id") @db.Uuid
+  reviewedBy  User?    @relation("AccessRequestReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt  DateTime? @map("reviewed_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([status])
+  @@map("access_requests")
+}
+
+// ==============================
+// AUDIT & NOTIFICATIONS
+// ==============================
+
+model AuditEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorUser    User?    @relation("AuditActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+  action       String   @db.VarChar(100)
+  entityType   String   @map("entity_type") @db.VarChar(100)
+  entityId     String?  @map("entity_id") @db.VarChar(100)
+  before       Json?
+  after        Json?
+  ip           String?  @db.VarChar(100)
+  userAgent    String?  @map("user_agent") @db.Text
+  requestId    String?  @map("request_id") @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([entityType, entityId])
+  @@map("audit_events")
+}
+
+model Notification {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String   @db.VarChar(200)
+  detail      String?  @db.Text
+  tone        String   @default("info") @db.VarChar(20)
+  read        Boolean  @default(false) @map("is_read")
+  action      String?  @map("action") @db.VarChar(100)
+  entityType  String?  @map("entity_type") @db.VarChar(100)
+  entityId    String?  @map("entity_id") @db.Uuid
+  link        String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@index([userId, read])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ==============================
+// UPLOADS (R2 presigned images)
+// ==============================
+
+model FileUpload {
+  id           String         @id @default(uuid()) @db.Uuid
+  uploadedById String         @map("uploaded_by_id") @db.Uuid
+  uploadedBy   User           @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+  purpose      ImagePurpose
+  entityType   String?        @map("entity_type") @db.VarChar(50)
+  entityId     String?        @map("entity_id") @db.Uuid
+  mime         String         @db.VarChar(100)
+  sizeBytes    Int            @map("size_bytes")
+  width        Int?
+  height       Int?
+  storagePath  String         @unique @map("storage_path") @db.Text
+  publicUrl    String?        @map("public_url") @db.Text
+  status       FileUploadStatus @default(PENDING)
+  expiresAt    DateTime       @map("expires_at") @db.Timestamptz
+  confirmedAt  DateTime?      @map("confirmed_at") @db.Timestamptz
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([uploadedById])
+  @@index([status, expiresAt])
+  @@index([entityType, entityId])
+  @@map("file_uploads")
+}
+
+// ==============================
+// RATE LIMIT COUNTERS
+// ==============================
+
+model RateLimitCounter {
+  key       String   @id @db.Text
+  totalHits Int      @map("total_hits")
+  resetAt   DateTime @map("reset_at") @db.Timestamptz
+
+  @@map("rate_limit_counters")
+}
+
+// ==============================
+// KERNEL COMMUNITY BLOG
+// ==============================
+
+model Post {
+  id            String       @id @default(uuid()) @db.Uuid
+  slug          String       @unique
+  title         String       @db.VarChar(200)
+  dek           String?      @db.Text
+  body          String       @db.Text
+  coverSeed     String?      @map("cover_seed")
+  coverAlt      String?      @map("cover_alt")
+  status        PostStatus   @default(DRAFT)
+  publishedAt   DateTime?    @map("published_at") @db.Timestamptz
+  authorId      String       @map("author_id") @db.Uuid
+  author        User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  readMinutes   Int          @default(0) @map("read_minutes")
+  reactionCount Int          @default(0) @map("reaction_count")
+  commentCount  Int          @default(0) @map("comment_count")
+  isFeatured    Boolean      @default(false) @map("is_featured")
+  isStaffPick   Boolean      @default(false) @map("is_staff_pick")
+  tags          PostTag[]
+  comments      Comment[]
+  reactions     Reaction[]
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([authorId])
+  @@index([status, publishedAt])
+  @@index([slug])
+  @@map("posts")
+}
+
+model Tag {
+  id          String   @id @default(uuid()) @db.Uuid
+  slug        String   @unique
+  label       String   @db.VarChar(100)
+  description String?  @db.Text
+  tone        String   @default("blue") @db.VarChar(20)
+  posts       PostTag[]
+
+  @@index([slug])
+  @@map("tags")
+}
+
+model PostTag {
+  post  Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  tag   Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  postId String @db.Uuid
+  tagId  String @db.Uuid
+
+  @@id([postId, tagId])
+  @@map("post_tags")
+}
+
+model Comment {
+  id           String   @id @default(uuid()) @db.Uuid
+  postId       String   @map("post_id") @db.Uuid
+  post         Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId     String   @map("author_id") @db.Uuid
+  author       User     @relation(fields: [authorId], references: [id])
+  parentId     String?  @map("parent_id") @db.Uuid
+  parent       Comment? @relation("CommentReplies", fields: [parentId], references: [id])
+  replies      Comment[] @relation("CommentReplies")
+  reactions    Reaction[]
+  body         String   @db.Text
+  reactionCount Int     @default(0) @map("reaction_count")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([postId])
+  @@index([authorId])
+  @@index([parentId])
+  @@map("comments")
+}
+
+model Reaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId    String?  @map("post_id") @db.Uuid
+  post      Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  commentId String?  @map("comment_id") @db.Uuid
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  type      ReactionType @default(LIKE)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([userId, postId])
+  @@unique([userId, commentId])
+  @@index([postId])
+  @@index([commentId])
+  @@map("reactions")
+}
+
+model Follow {
+  id          String @id @default(uuid()) @db.Uuid
+  followerId  String @map("follower_id") @db.Uuid
+  follower    User   @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  followingId String @map("following_id") @db.Uuid
+  following   User   @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+model Discussion {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String   @db.VarChar(200)
+  authorId    String   @map("author_id") @db.Uuid
+  author      User     @relation(fields: [authorId], references: [id])
+  tagSlugs    String[]
+  isAnswered  Boolean  @default(false) @map("is_answered")
+  replyCount  Int      @default(0) @map("reply_count")
+  activity    String?  @db.Text
+  replies     DiscussionReply[]
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([authorId])
+  @@index([isAnswered])
+  @@map("discussions")
+}
+
+model DiscussionReply {
+  id           String   @id @default(uuid()) @db.Uuid
+  discussionId String   @map("discussion_id") @db.Uuid
+  discussion   Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  authorId     String   @map("author_id") @db.Uuid
+  author       User     @relation(fields: [authorId], references: [id])
+  body         String   @db.Text
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([discussionId])
+  @@index([authorId])
+  @@map("discussion_replies")
+}
