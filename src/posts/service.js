@@ -136,6 +136,83 @@ export async function listPosts({
   };
 }
 
+export async function searchPosts({
+  query,
+  page = 1,
+  limit = 10,
+  skip = 0,
+  tag,
+  sort = "relevance",
+}) {
+  if (!query || !query.trim()) {
+    return { data: [], meta: { total: 0, page, limit, pages: 0 } };
+  }
+
+  const searchQuery = query.trim();
+  const where = { status: "PUBLISHED" };
+  if (tag) where.tags = { some: { tag: { slug: tag } } };
+
+  // Use PostgreSQL full-text search with ranking
+  const tsQuery = `plainto_tsquery('english', '${searchQuery.replace(/'/g, "''")}')`;
+  const tsVector = `to_tsvector('english', COALESCE(title, '') || ' ' || COALESCE(dek, '') || ' ' || COALESCE(body, ''))`;
+
+  let tagJoin = "";
+  if (tag) {
+    tagJoin = `AND EXISTS (
+      SELECT 1 FROM "post_tags" pt JOIN "tags" t ON pt."tagId" = t.id
+      WHERE pt."postId" = p.id AND t.slug = '${tag.replace(/'/g, "''")}'
+    )`;
+  }
+
+  let orderByClause = "";
+  if (sort === "relevance") {
+    orderByClause = `ORDER BY ts_rank_cd(${tsVector}, ${tsQuery}) DESC, p.published_at DESC`;
+  } else if (sort === "latest") {
+    orderByClause = `ORDER BY p.published_at DESC`;
+  } else if (sort === "trending") {
+    orderByClause = `ORDER BY p.reaction_count DESC, p.comment_count DESC, p.published_at DESC`;
+  }
+
+  const [results, totalResult] = await Promise.all([
+    prisma.$queryRawUnsafe(`
+      SELECT p.*, 
+        ts_rank_cd(${tsVector}, ${tsQuery}) as rank
+      FROM "posts" p
+      WHERE p.status = 'PUBLISHED'
+      AND ${tsVector} @@ ${tsQuery}
+      ${tagJoin}
+      ${orderByClause}
+      LIMIT ${limit} OFFSET ${skip}
+    `),
+    prisma.$queryRawUnsafe(`
+      SELECT COUNT(*) as count FROM "posts" p
+      WHERE p.status = 'PUBLISHED'
+      AND ${tsVector} @@ ${tsQuery}
+      ${tagJoin}
+    `),
+  ]);
+
+  const total = Number(totalResult[0]?.count || 0);
+
+  // Fetch full post data with includes for the results
+  const postIds = results.map((r) => r.id);
+  let posts = [];
+  if (postIds.length > 0) {
+    posts = await prisma.post.findMany({
+      where: { id: { in: postIds } },
+      include: POST_INCLUDE,
+    });
+    // Preserve the search rank order
+    const postMap = new Map(posts.map(p => [p.id, p]));
+    posts = postIds.map(id => postMap.get(id)).filter(Boolean);
+  }
+
+  return {
+    data: posts.map(serializePost),
+    meta: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  };
+}
+
 export async function getPostBySlug(slug) {
   const post = await prisma.post.findUnique({
     where: { slug },
@@ -337,4 +414,154 @@ export async function togglePostReaction(postId, userId, type = "LIKE") {
     return { action: "added", type };
   });
   return result;
+}
+
+export async function getTrendingTags(limit = 10) {
+  const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  // Query from Post side to filter by status and publishedAt
+  const postTags = await prisma.postTag.findMany({
+    where: {
+      post: { status: "PUBLISHED", publishedAt: { gte: oneWeekAgo } },
+    },
+    include: { tag: true },
+  });
+  
+  // Aggregate by tag
+  const tagCounts = new Map();
+  for (const pt of postTags) {
+    const count = tagCounts.get(pt.tag.slug) || 0;
+    tagCounts.set(pt.tag.slug, count + 1);
+  }
+  
+  // Get top tags by count
+  const topTags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([slug, count]) => {
+      const tag = postTags.find((pt) => pt.tag.slug === slug)?.tag;
+      return { slug, label: tag?.label ?? slug, postCount: count };
+    });
+  
+  return topTags;
+}
+
+export async function getTrendingTopics(limit = 10) {
+  const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  // Query from Post side to filter by status and publishedAt
+  const postTags = await prisma.postTag.findMany({
+    where: {
+      post: { status: "PUBLISHED", publishedAt: { gte: oneWeekAgo } },
+    },
+    include: { tag: true },
+  });
+  
+  // Aggregate by tag
+  const tagCounts = new Map();
+  for (const pt of postTags) {
+    const count = tagCounts.get(pt.tag.slug) || 0;
+    tagCounts.set(pt.tag.slug, count + 1);
+  }
+  
+  // Get top tags by count
+  const topTags = Array.from(tagCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([slug, count]) => {
+      const tag = postTags.find((pt) => pt.tag.slug === slug)?.tag;
+      return { 
+        slug, 
+        label: tag?.label ?? slug, 
+        description: tag?.description ?? "", 
+        postCount: count, 
+        tone: tag?.tone ?? "blue" 
+      };
+    });
+  
+  return topTags;
+}
+
+export async function getPopularDevelopers(limit = 10) {
+  const users = await prisma.user.findMany({
+    take: limit,
+    where: { isActive: true },
+    include: {
+      _count: {
+        select: {
+          followers: true,
+          following: true,
+          posts: { where: { status: "PUBLISHED" } },
+        },
+      },
+    },
+    orderBy: {
+      followers: { _count: "desc" },
+    },
+  });
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name || u.handle,
+    handle: u.handle,
+    bio: u.bio,
+    avatarUrl: u.avatarUrl,
+    followers: u._count?.followers ?? 0,
+    following: u._count?.following ?? 0,
+    postCount: u._count?.posts ?? 0,
+  }));
+}
+
+export async function getWeeklyHighlights(limit = 3) {
+  const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const posts = await prisma.post.findMany({
+    where: { status: "PUBLISHED", publishedAt: { gte: oneWeekAgo } },
+    take: 20,
+    orderBy: { reactionCount: "desc" },
+    include: {
+      author: true,
+      tags: { include: { tag: true } },
+      _count: { select: { reactions: true, comments: true } },
+    },
+  });
+
+  const highlights = [];
+  
+  // Featured article
+  const featured = posts.find((p) => p.isFeatured);
+  if (featured) {
+    highlights.push({
+      type: "featured",
+      label: "Featured article",
+      title: featured.title,
+      author: featured.author?.name || featured.author?.handle,
+      slug: featured.slug,
+      reactions: featured.reactionCount,
+    });
+  }
+
+  // Staff pick
+  const staffPick = posts.find((p) => p.isStaffPick && !p.isFeatured);
+  if (staffPick) {
+    highlights.push({
+      type: "staff-pick",
+      label: "Staff pick",
+      title: staffPick.title,
+      author: staffPick.author?.name || staffPick.author?.handle,
+      slug: staffPick.slug,
+      reactions: staffPick.reactionCount,
+    });
+  }
+
+  // Most reacted
+  const topReacted = posts[0];
+  if (topReacted && (!featured || topReacted.id !== featured.id) && (!staffPick || topReacted.id !== staffPick.id)) {
+    highlights.push({
+      type: "trending",
+      label: "Most reacted",
+      title: topReacted.title,
+      author: topReacted.author?.name || topReacted.author?.handle,
+      slug: topReacted.slug,
+      reactions: topReacted.reactionCount,
+    });
+  }
+
+  return highlights.slice(0, limit);
 }

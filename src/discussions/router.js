@@ -80,6 +80,38 @@ discussionsRouter.get("/", readLimiter, async (req, res) => {
   });
 });
 
+discussionsRouter.get("/search", readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const query = req.query.q?.trim();
+
+  if (!query || query.length < 2) {
+    return res.json({ data: [], meta: { total: 0, page, limit, pages: 0 } });
+  }
+
+  const where = {
+    OR: [
+      { title: { contains: query, mode: "insensitive" } },
+      { tagSlugs: { has: query } },
+    ],
+  };
+
+  const [items, total] = await Promise.all([
+    prisma.discussion.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { updatedAt: "desc" },
+      include: { author: true, _count: { select: { replies: true } } },
+    }),
+    prisma.discussion.count({ where }),
+  ]);
+
+  res.json({
+    data: items.map((d) => serializeDiscussion(d, req.principal?.userId ?? null)),
+    meta: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  });
+});
+
 discussionsRouter.get("/:id", readLimiter, async (req, res) => {
   const id = assertUuid(req.params.id, "id");
   const d = await prisma.discussion.findUnique({
@@ -151,3 +183,35 @@ discussionsRouter.post(
     res.status(201).json(serializeReply(reply, req.principal.userId));
   },
 );
+
+discussionsRouter.get("/search", readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const query = req.query.q?.trim();
+
+  if (!query || query.length < 2) {
+    return res.json({ data: [], meta: { total: 0, page, limit, pages: 0 } });
+  }
+
+  const where = {
+    OR: [
+      { title: { contains: query, mode: "insensitive" } },
+      { tagSlugs: { has: query } },
+    ],
+  };
+
+  const [items, total] = await Promise.all([
+    prisma.discussion.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { updatedAt: "desc" },
+      include: { author: true, _count: { select: { replies: true } } },
+    }),
+    prisma.discussion.count({ where }),
+  ]);
+
+  res.json({
+    data: items.map((d) => serializeDiscussion(d, req.principal?.userId ?? null)),
+    meta: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  });
+});

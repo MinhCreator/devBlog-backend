@@ -39,6 +39,19 @@ postsRouter.get("/me", requireAuth, readLimiter, async (req, res) => {
   res.json(result);
 });
 
+postsRouter.get("/search", readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const result = await service.searchPosts({
+    query: req.query.q,
+    page,
+    limit,
+    skip,
+    tag: req.query.tag,
+    sort: req.query.sort,
+  });
+  res.json(result);
+});
+
 postsRouter.get("/:slug", readLimiter, async (req, res) => {
   const post = await service.getPostBySlug(req.params.slug);
   res.json(post);
@@ -169,3 +182,27 @@ postsRouter.post(
     res.json(result);
   },
 );
+
+postsRouter.get("/trending/tags", readLimiter, async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 10, 20);
+  const tags = await service.getTrendingTags(limit);
+  res.json({ data: tags });
+});
+
+postsRouter.get("/trending/topics", readLimiter, async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 10, 20);
+  const topics = await service.getTrendingTopics(limit);
+  res.json({ data: topics });
+});
+
+postsRouter.get("/trending/developers", readLimiter, async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 10, 20);
+  const developers = await service.getPopularDevelopers(limit);
+  res.json({ data: developers });
+});
+
+postsRouter.get("/trending/weekly", readLimiter, async (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 3, 10);
+  const highlights = await service.getWeeklyHighlights(limit);
+  res.json({ data: highlights });
+});

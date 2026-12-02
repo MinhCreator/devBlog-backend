@@ -4,6 +4,7 @@ import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { requirePermission } from "../authz/policy.js";
 import { writeLimiter, readLimiter } from "../middleware/rate-limiting.js";
+import { parsePagination } from "../upload/common.js";
 import { serializePost } from "../posts/service.js";
 
 export const profilesRouter = Router();
@@ -30,6 +31,52 @@ function authorPublic(user) {
     avatarUrl: user.avatarUrl,
   };
 }
+
+profilesRouter.get("/search", readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const query = req.query.q?.trim();
+
+  if (!query || query.length < 2) {
+    return res.json({ data: [], meta: { total: 0, page, limit, pages: 0 } });
+  }
+
+  const where = {
+    isActive: true,
+    OR: [
+      { handle: { contains: query, mode: "insensitive" } },
+      { name: { contains: query, mode: "insensitive" } },
+      { firstName: { contains: query, mode: "insensitive" } },
+      { lastName: { contains: query, mode: "insensitive" } },
+      { bio: { contains: query, mode: "insensitive" } },
+    ],
+  };
+
+  const [items, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { followers: { _count: "desc" } },
+      include: {
+        _count: {
+          select: {
+            followers: true,
+            following: true,
+            posts: { where: { status: "PUBLISHED" } },
+          },
+        },
+      },
+    }),
+    prisma.user.count({ where }),
+  ]);
+
+  const data = items.map((user) => ({
+    ...authorPublic(user),
+    postCount: user._count?.posts ?? 0,
+  }));
+
+  res.json({ data, meta: { total, page, limit, pages: Math.ceil(total / limit) || 1 } });
+});
 
 profilesRouter.get(
   "/:handle",
