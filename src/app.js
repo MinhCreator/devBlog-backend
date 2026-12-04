@@ -85,6 +85,5 @@ export default function createApp() {
     next(ApiError.notFound(`Route ${req.method} ${req.path} not found`));
   });
   app.use(errorHandler);
-
   return app;
 }
