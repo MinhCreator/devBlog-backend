@@ -1,9 +1,6 @@
 {
   "version": 2,
-  "routes": [
-    {
-      "dest": "api/*.js"
-    }
-  ],
+  "version": 2,
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index.js" }],
   "buildCommand": "npm run build"
 }
