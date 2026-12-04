@@ -24,10 +24,16 @@ function securityHeaders(req, res, next) {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.setHeader(
+    "Permissions-Policy",
+    "camera=(), microphone=(), geolocation=()",
+  );
   res.setHeader("Cross-Origin-Resource-Policy", "same-site");
   if (config.isProduction) {
-    res.setHeader("Strict-Transport-Security", "max-age=15552000; includeSubDomains");
+    res.setHeader(
+      "Strict-Transport-Security",
+      "max-age=15552000; includeSubDomains",
+    );
   }
   next();
 }
@@ -77,13 +83,13 @@ export default function createApp() {
   api.use("/profiles", profilesRouter);
   api.use("/uploads", uploadRouter);
 
+  app.use(errorHandler);
+  app.use((req, res, next) => {
+    next(ApiError.notFound(`Route ${req.method} ${req.path} not found`));
+  });
   // Versioned surface plus a compatibility alias for existing clients.
   app.use("/api", api);
   app.use("/api/v1", api);
 
-  app.use((req, res, next) => {
-    next(ApiError.notFound(`Route ${req.method} ${req.path} not found`));
-  });
-  app.use(errorHandler);
   return app;
 }
