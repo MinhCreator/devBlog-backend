@@ -122,7 +122,7 @@ Config: `src/config.js` reads `.env` via `dotenv` (`PORT`, `DATABASE_URL`, `DIRE
 
 ## 3. Data model (blog-relevant)
 
-Prisma schema: [`prisma/schema.prisma`](../prisma/schema.prisma)
+Prisma schema: [`prisma/schema.prisma`](./../prisma/schema.prisma)
 
 **`User`** (+blog fields)
 | Column | Type | Notes |

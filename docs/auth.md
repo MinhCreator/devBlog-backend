@@ -113,7 +113,7 @@ bun test               # integration tests (spins up its own Postgres)
 
 ## 2. Data model
 
-Prisma schema: [`prisma/schema.prisma`](../prisma/schema.prisma)
+Prisma schema: [`prisma/schema.prisma`](./../prisma/schema.prisma)
 
 **`users`**
 | Column | Type | Notes |

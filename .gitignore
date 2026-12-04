@@ -10,3 +10,4 @@ skill-lock.json
 firebaseSnippets.md
 .vercel
 src/swagger/swagger-output.json
+.env*

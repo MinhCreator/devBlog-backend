@@ -18,7 +18,7 @@ Client                         Express (src/upload/)            Cloudflare R2
 
 Dependencies: `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner` (runtime), `file-type` (magic-byte sniffing at confirm). There is **no multer** and **no multipart `POST /uploads/images`** — the bytes never pass through Express.
 
-Prisma models: `FileUpload`, `FileUploadStatus`, `ImagePurpose` ([`prisma/schema.prisma`](../prisma/schema.prisma)).
+Prisma models: `FileUpload`, `FileUploadStatus`, `ImagePurpose` ([`prisma/schema.prisma`](./../prisma/schema.prisma)).
 
 ---
 

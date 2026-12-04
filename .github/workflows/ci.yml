@@ -41,7 +41,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: wms_ci
+          POSTGRES_DB: dev_blog_ci
         ports:
           - 5432:5432
         options: >-
