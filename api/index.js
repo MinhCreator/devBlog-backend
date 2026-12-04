@@ -1,2 +1,3 @@
 import createApp from "../src/app.js";
-export default createApp();
+const app = createApp();
+export default app;

@@ -83,13 +83,13 @@ export default function createApp() {
   api.use("/profiles", profilesRouter);
   api.use("/uploads", uploadRouter);
 
-  app.use(errorHandler);
-  app.use((req, res, next) => {
-    next(ApiError.notFound(`Route ${req.method} ${req.path} not found`));
-  });
   // Versioned surface plus a compatibility alias for existing clients.
   app.use("/api", api);
   app.use("/api/v1", api);
 
+  app.use(errorHandler);
+  app.use((req, res, next) => {
+    next(ApiError.notFound(`Route ${req.method} ${req.path} not found`));
+  });
   return app;
 }
