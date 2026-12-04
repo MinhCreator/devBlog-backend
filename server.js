@@ -1,9 +1,11 @@
 import createApp from "./src/app.js";
-import { assertAuthConfig, config } from "./src/config.js";
+import { assertAuthConfig, config, assertR2Config } from "./src/config.js";
 import { prisma } from "./src/prisma.js";
 import { logger } from "./src/logger.js";
 
+// Use for testing
 assertAuthConfig();
+assertR2Config();
 
 const app = createApp();
 

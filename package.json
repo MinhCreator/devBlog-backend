@@ -9,8 +9,8 @@
   "scripts": {
     "build": "prisma generate",
     "start": "node index.js",
-    "dev": "node --watch index.js",
-    "devMode": "node --watch server-dev.js",
+    "dev": "node --watch server.js",
+    "devMode": "node --watch server.js",
     "test": "NODE_ENV=test node --test tests/",
     "db:local": "node scripts/local-db.mjs",
     "db:push": "prisma db push",
