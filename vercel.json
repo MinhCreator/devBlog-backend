@@ -2,11 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
   "outputDirectory": null,
-  "buildCommand": "npm run build",
-  "routes": [
-    {
-      "src": "/api",
-      "dest": "src/index.js"
-    }
-  ]
+  "buildCommand": "npm run build"
 }
