@@ -53,44 +53,6 @@ export function validateRefresh(body = {}) {
   return token;
 }
 
-export function validateInvite(body = {}) {
-  const details = [];
-  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  if (!email) push(details, "email", "email is required");
-  else if (email.length > 254 || !EMAIL_PATTERN.test(email)) push(details, "email", "email must be a valid email address");
-
-  const role = body.role ?? "VIEWER";
-  if (!SECURITY_ROLES.includes(role)) {
-    push(details, "role", `role must be one of: ${SECURITY_ROLES.join(", ")}`);
-  }
-
-  if (details.length) throw ApiError.badRequest("Invalid invite payload", details);
-  return { email, role };
-}
-
-export function validateAcceptInvite(body = {}) {
-  const details = [];
-  const token = typeof body.token === "string" ? body.token.trim() : "";
-  if (!token) push(details, "token", "token is required");
-  const password = passwordField(body, details);
-  const firstName = typeof body.firstName === "string" ? body.firstName.trim().slice(0, 100) : "";
-  const lastName = typeof body.lastName === "string" ? body.lastName.trim().slice(0, 100) : "";
-  if (details.length) throw ApiError.badRequest("Invalid invite acceptance payload", details);
-  return { token, password, firstName: firstName || null, lastName: lastName || null };
-}
-
-export function validateRequestAccess(body = {}) {
-  const details = [];
-  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  if (!email) push(details, "email", "email is required");
-  else if (email.length > 254 || !EMAIL_PATTERN.test(email)) push(details, "email", "email must be a valid email address");
-  const firstName = typeof body.firstName === "string" ? body.firstName.trim().slice(0, 100) : "";
-  const lastName = typeof body.lastName === "string" ? body.lastName.trim().slice(0, 100) : "";
-  const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 2000) : "";
-  if (details.length) throw ApiError.badRequest("Invalid access request payload", details);
-  return { email, firstName: firstName || null, lastName: lastName || null, reason: reason || null };
-}
-
 export function validateResetRequest(body = {}) {
   const details = [];
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -126,13 +88,4 @@ export function validateStaffLogin(body = {}) {
   const equipmentId = typeof body.equipmentId === "string" ? body.equipmentId.trim().slice(0, 50) : undefined;
   if (details.length) throw ApiError.badRequest("Invalid staff login payload", details);
   return { staffId, badgeNumber, pin, equipmentId };
-}
-
-export function validateAccessDecision(body = {}) {
-  const details = [];
-  const role = body.role ?? "VIEWER";
-  if (!SECURITY_ROLES.includes(role)) push(details, "role", `role must be one of: ${SECURITY_ROLES.join(", ")}`);
-
-  if (details.length) throw ApiError.badRequest("Invalid access decision payload", details);
-  return { role };
 }

@@ -2,18 +2,13 @@ import { Router } from "express";
 import { ApiError } from "../errors.js";
 import * as service from "./service.js";
 import {
-  validateAcceptInvite,
-  validateAccessDecision,
   validateCredentials,
-  validateInvite,
   validateRefresh,
   validateRegister,
-  validateRequestAccess,
   validateResetPassword,
   validateResetRequest,
 } from "./validate.js";
 import { requireAuth } from "../middleware/require-auth.js";
-import { requirePermission } from "../authz/policy.js";
 import { recordAudit, safeAudit } from "../authz/audit.js";
 import { clearRefreshTokenCookie, setRefreshTokenCookie } from "./token.js";
 import { rate_limit } from "../middleware/rate-limiting.js";
@@ -112,98 +107,6 @@ authRouter.get("/me", requireAuth, rate_limit(1, 120, undefined), async (req, re
   }
   res.json(await service.currentSession(req.principal.userId));
 });
-
-authRouter.post(
-  "/request-access",
-  rate_limit(60, 5, undefined),
-  async (req, res) => {
-    await service.requestAccess(validateRequestAccess(req.body));
-    // Always the same response, whether or not the email is already known.
-    res.status(202).json({ status: "PENDING" });
-  },
-);
-
-authRouter.post(
-  "/invites",
-  requireAuth,
-  requirePermission("user:invite"),
-  rate_limit(1, 30, undefined),
-  async (req, res) => {
-    const result = await service.createInvite(validateInvite(req.body), req.principal);
-    await recordAudit(prismaClient(), req, {
-      action: "user.invite",
-      entityType: "Invite",
-      entityId: result.invite.id,
-      after: result.invite,
-    });
-    const inviteUrl = devLink("/invite", result.token);
-    res.status(201).json(inviteUrl ? { ...result, inviteUrl } : result);
-  },
-);
-
-authRouter.post(
-  "/accept-invite",
-  rate_limit(60, 10, undefined),
-  async (req, res) => {
-    const result = await service.acceptInvite(validateAcceptInvite(req.body), sessionMeta(req));
-    await safeAudit(prismaClient(), actorReq(req, result.user.id), {
-      action: "user.invite_accepted",
-      entityType: "User",
-      entityId: result.user.id,
-      after: result.user,
-    });
-    respondWithSession(res, result, 201);
-  },
-);
-
-authRouter.get(
-  "/access-requests",
-  requireAuth,
-  requirePermission("user:read"),
-  rate_limit(1, 60, undefined),
-  async (req, res) => {
-    res.json({ data: await service.listAccessRequests(req.principal) });
-  },
-);
-
-authRouter.post(
-  "/access-requests/:id/approve",
-  requireAuth,
-  requirePermission("user:invite"),
-  rate_limit(1, 30, undefined),
-  async (req, res) => {
-    const result = await service.approveAccessRequest(
-      req.params.id,
-      validateAccessDecision(req.body),
-      req.principal,
-    );
-    await recordAudit(prismaClient(), req, {
-      action: "user.access_request_approved",
-      entityType: "AccessRequest",
-      entityId: req.params.id,
-      after: result.invite,
-    });
-    const inviteUrl = devLink("/invite", result.token);
-    res.status(201).json(inviteUrl ? { ...result, inviteUrl } : result);
-  },
-);
-
-authRouter.post(
-  "/access-requests/:id/reject",
-  requireAuth,
-  requirePermission("user:invite"),
-  rate_limit(1, 30, undefined),
-  async (req, res) => {
-    const result = await service.rejectAccessRequest(req.params.id, req.principal);
-    await recordAudit(prismaClient(), req, {
-      action: "user.access_request_rejected",
-      entityType: "AccessRequest",
-      entityId: req.params.id,
-      after: result,
-    });
-    res.json(result);
-  },
-);
 
 authRouter.post(
   "/forgot-password",

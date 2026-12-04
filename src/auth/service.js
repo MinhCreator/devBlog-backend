@@ -14,6 +14,33 @@ import {
 const INVITE_TTL_DAYS = 7;
 const RESET_TTL_MINUTES = 60;
 
+/**
+ * Generate a unique handle from email or name.
+ * Uses the local part of email (before @) or firstName+lastName,
+ * sanitized to alphanumeric + underscore/hyphen, and appends a
+ * number if needed to ensure uniqueness.
+ */
+async function generateUniqueHandle(tx, email, firstName, lastName) {
+  // Start with email local part or name
+  let base = email.split("@")[0].toLowerCase();
+  if ((!base || base.length < 2) && (firstName || lastName)) {
+    base = `${firstName ?? ""}${lastName ?? ""}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  // Sanitize: only alphanumeric, underscore, hyphen; max 30 chars
+  base = base.replace(/[^a-z0-9_-]/g, "").slice(0, 30);
+  if (!base) base = "user";
+
+  let handle = base;
+  let counter = 1;
+  while (true) {
+    const existing = await tx.user.findUnique({ where: { handle } });
+    if (!existing) return handle;
+    counter++;
+    handle = `${base}${counter}`;
+    if (handle.length > 30) handle = handle.slice(0, 30);
+  }
+}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -104,7 +131,25 @@ export async function register(input, meta = {}) {
   if (existing) throw ApiError.conflict("An account with this email already exists");
 
   const passwordHash = await bcrypt.hash(input.password, config.bcryptRounds);
+  // return prisma.$transaction(async (tx) => {
+  //   const user = await tx.user.create({
+  //     data: {
+  //       email: input.email,
+  //       passwordHash,
+  //       firstName: input.firstName,
+  //       lastName: input.lastName,
+  //       role: "VIEWER",
+  //     },
+  //   });
+  //   return createSession(tx, user, meta);
+  // });
   return prisma.$transaction(async (tx) => {
+    const handle = await generateUniqueHandle(
+      tx,
+      input.email,
+      input.firstName,
+      input.lastName,
+    );
     const user = await tx.user.create({
       data: {
         email: input.email,
@@ -112,6 +157,7 @@ export async function register(input, meta = {}) {
         firstName: input.firstName,
         lastName: input.lastName,
         role: "VIEWER",
+        handle, // ← ADD THIS
       },
     });
     return createSession(tx, user, meta);
@@ -211,142 +257,6 @@ export async function currentSession(userId) {
 
 export async function currentUser(userId) {
   return (await currentSession(userId)).user;
-}
-
-function inviteExpiry() {
-  return new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000);
-}
-
-function assertInviteAllowed(principal, role) {
-  if (!SECURITY_ROLES.includes(role)) {
-    throw ApiError.badRequest("Invalid role", [
-      { field: "role", message: `role must be one of: ${SECURITY_ROLES.join(", ")}` },
-    ]);
-  }
-  if (principal.role === "MANAGER") {
-    if (["ADMIN", "MANAGER"].includes(role)) {
-      throw new ApiError(403, "PERMISSION_DENIED", "Managers cannot invite administrators or managers");
-    }
-  }
-}
-
-export async function createInvite(input, principal) {
-  assertInviteAllowed(principal, input.role);
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existing) throw ApiError.conflict("An account with this email already exists");
-
-  const token = crypto.randomBytes(32).toString("base64url");
-  const invite = await prisma.invite.create({
-    data: {
-      email: input.email,
-      role: input.role,
-      tokenHash: hashRefreshToken(token),
-      invitedById: principal.userId ?? null,
-      expiresAt: inviteExpiry(),
-    },
-  });
-  return {
-    invite: {
-      id: invite.id,
-      email: invite.email,
-      role: invite.role,
-      expiresAt: invite.expiresAt,
-    },
-    token,
-  };
-}
-
-export async function acceptInvite(input, meta = {}) {
-  const tokenHash = hashRefreshToken(input.token);
-  const invite = await prisma.invite.findUnique({ where: { tokenHash } });
-  if (!invite || invite.acceptedAt || invite.expiresAt.getTime() < Date.now()) {
-    throw ApiError.unauthorized("Invite is invalid or has expired");
-  }
-  const existing = await prisma.user.findUnique({ where: { email: invite.email } });
-  if (existing) throw ApiError.conflict("An account with this email already exists");
-
-  const passwordHash = await bcrypt.hash(input.password, config.bcryptRounds);
-  return prisma.$transaction(async (tx) => {
-    const user = await tx.user.create({
-      data: {
-        email: invite.email,
-        passwordHash,
-        firstName: input.firstName ?? null,
-        lastName: input.lastName ?? null,
-        role: invite.role,
-      },
-    });
-    await tx.invite.update({
-      where: { id: invite.id },
-      data: { acceptedAt: new Date() },
-    });
-    return createSession(tx, user, meta);
-  });
-}
-
-export async function requestAccess(input) {
-  const existingUser = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existingUser) return { status: "PENDING" };
-  await prisma.accessRequest.upsert({
-    where: { email: input.email },
-    update: {
-      firstName: input.firstName ?? null,
-      lastName: input.lastName ?? null,
-      reason: input.reason ?? null,
-      status: "PENDING",
-    },
-    create: {
-      email: input.email,
-      firstName: input.firstName ?? null,
-      lastName: input.lastName ?? null,
-      reason: input.reason ?? null,
-    },
-  });
-  return { status: "PENDING" };
-}
-
-export async function listAccessRequests(principal) {
-  return prisma.accessRequest.findMany({
-    where: principal.role === "ADMIN" ? {} : { status: "PENDING" },
-    orderBy: { createdAt: "desc" },
-  });
-}
-
-export async function approveAccessRequest(id, input, principal) {
-  const request = await prisma.accessRequest.findUnique({ where: { id } });
-  if (!request) throw ApiError.notFound("Access request not found");
-  if (request.status !== "PENDING") throw ApiError.conflict("Access request already reviewed");
-
-  const role = input.role ?? "VIEWER";
-  assertInviteAllowed(principal, role);
-
-  const result = await createInvite(
-    { email: request.email, role },
-    principal,
-  );
-  await prisma.accessRequest.update({
-    where: { id },
-    data: {
-      status: "APPROVED",
-      reviewedById: principal.userId ?? null,
-      reviewedAt: new Date(),
-    },
-  });
-  return result;
-}
-
-export async function rejectAccessRequest(id, principal) {
-  const request = await prisma.accessRequest.findUnique({ where: { id } });
-  if (!request) throw ApiError.notFound("Access request not found");
-  if (request.status !== "PENDING") throw ApiError.conflict("Access request already reviewed");
-  return prisma.accessRequest.update({
-    where: { id },
-    data: {
-      status: "REJECTED",
-      reviewedById: principal.userId ?? null,
-      reviewedAt: new Date(),
-    },
-  });
 }
 
 export async function forgotPassword(email) {

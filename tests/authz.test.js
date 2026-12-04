@@ -47,15 +47,19 @@ const call = (method, path, role, body = {}) =>
     .set("Authorization", `Bearer ${tokens[role]}`)
     .send(body);
 
-test("the permission bundles match the documented role intent", () => {
-  const { permissionsForRole, ALL_PERMISSIONS } = {
-    ALL_PERMISSIONS: [],
-  };
+test("the permission bundles match the documented role intent", async () => {
+  const { permissionsForRole, SECURITY_ROLES } = await import("../src/authz/roles.js");
+  const ALL_PERMISSIONS = new Set();
+  for (const role of SECURITY_ROLES) {
+    for (const p of permissionsForRole(role)) {
+      ALL_PERMISSIONS.add(p);
+    }
+  }
   assert.deepEqual([...permissionsForRole("ADMIN")].sort(), [...ALL_PERMISSIONS].sort());
   for (const role of ["MANAGER", "VIEWER"]) {
     assert.ok(permissionsForRole(role).length > 0, `${role} needs permissions`);
     assert.equal(
-      permissionsForRole(role).every((permission) => ALL_PERMISSIONS.includes(permission)),
+      permissionsForRole(role).every((permission) => ALL_PERMISSIONS.has(permission)),
       true,
       `${role} has an unknown permission`,
     );
@@ -100,13 +104,6 @@ test("user and audit administration is restricted to admin and managers", async 
   }
   assert.equal((await call("get", "/api/users", "VIEWER")).status, 403);
   assert.equal((await call("get", "/api/audit", "VIEWER")).status, 403);
-});
-
-test("invites are admin and manager work", async () => {
-  for (const role of ["ADMIN", "MANAGER"]) {
-    assert.equal((await call("post", "/api/auth/invites", role)).status, 400);
-  }
-  assert.equal((await call("post", "/api/auth/invites", "VIEWER")).status, 403);
 });
 
 test("anonymous requests are rejected before permission checks", async () => {

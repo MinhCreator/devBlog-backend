@@ -62,67 +62,6 @@ test("self-registration is disabled by default", async () => {
   assert.equal(weak.body.error.details[0].field, "password");
 });
 
-test("an admin invites a user and the invite can be accepted exactly once", async () => {
-  const email = uniqueEmail("invite");
-  const created = await request(app)
-    .post("/api/auth/invites")
-    .set("Authorization", `Bearer ${admin.token}`)
-    .send({ email, role: "VIEWER" });
-
-  assert.equal(created.status, 201);
-  assert.equal(created.body.invite.email, email);
-  assert.equal(created.body.invite.role, "VIEWER");
-  assert.ok(created.body.token);
-  assert.equal(created.body.invite.tokenHash, undefined);
-
-  const accepted = await request(app)
-    .post("/api/auth/accept-invite")
-    .send({ token: created.body.token, password: PASSWORD, firstName: "Ines", lastName: "Costa" });
-
-  assert.equal(accepted.status, 201);
-  assert.equal(accepted.body.user.email, email);
-  assert.equal(accepted.body.user.role, "VIEWER");
-  assert.equal(accepted.body.user.passwordHash, undefined);
-  assert.ok(accepted.body.accessToken);
-  assert.equal(accepted.body.refreshToken, undefined);
-  assert.ok(refreshCookie(accepted), "expected a refreshToken cookie");
-
-  // The invite token is single-use.
-  const reused = await request(app)
-    .post("/api/auth/accept-invite")
-    .send({ token: created.body.token, password: PASSWORD });
-  assert.equal(reused.status, 401);
-
-  // And an existing account cannot be invited again.
-  const duplicate = await request(app)
-    .post("/api/auth/invites")
-    .set("Authorization", `Bearer ${admin.token}`)
-    .send({ email, role: "VIEWER" });
-  assert.equal(duplicate.status, 409);
-});
-
-test("invites validate role and reject non-managers", async () => {
-  const invalidRole = await request(app)
-    .post("/api/auth/invites")
-    .set("Authorization", `Bearer ${admin.token}`)
-    .send({ email: uniqueEmail("bad-role"), role: "SUPERUSER" });
-  assert.equal(invalidRole.status, 400);
-  assert.equal(invalidRole.body.error.details[0].field, "role");
-
-  const viewer = await createUser(prisma, {
-    email: uniqueEmail("viewer"),
-    role: "VIEWER",
-  });
-  viewer.token = await tokenFor(app, viewer);
-
-  const denied = await request(app)
-    .post("/api/auth/invites")
-    .set("Authorization", `Bearer ${viewer.token}`)
-    .send({ email: uniqueEmail("denied"), role: "VIEWER" });
-  assert.equal(denied.status, 403);
-  assert.equal(denied.body.error.code, "PERMISSION_DENIED");
-});
-
 test("login validates credentials and locks out after repeated failures", async () => {
   const user = await createUser(prisma, { email: uniqueEmail("lock") });
 
@@ -316,40 +255,6 @@ test("password reset rotates the hash and revokes all sessions", async () => {
     .post("/api/auth/reset-password")
     .send({ token: issued.token, password: "another-pass-1" });
   assert.equal(replay.status, 400);
-});
-
-test("access requests are reviewed by an admin and turned into invites", async () => {
-  const email = uniqueEmail("request");
-  const requestRes = await request(app)
-    .post("/api/auth/request-access")
-    .send({ email, firstName: "Rui", lastName: "Lopes", reason: "New author" });
-  assert.equal(requestRes.status, 202);
-  assert.equal(requestRes.body.status, "PENDING");
-
-  const list = await request(app)
-    .get("/api/auth/access-requests")
-    .set("Authorization", `Bearer ${admin.token}`);
-  assert.equal(list.status, 200);
-  const pending = list.body.data.find((item) => item.email === email);
-  assert.ok(pending, "expected the access request to be listed");
-
-  const approved = await request(app)
-    .post(`/api/auth/access-requests/${pending.id}/approve`)
-    .set("Authorization", `Bearer ${admin.token}`)
-    .send({ role: "VIEWER" });
-  assert.equal(approved.status, 201);
-  assert.equal(approved.body.invite.email, email);
-  assert.equal(approved.body.invite.role, "VIEWER");
-
-  const accepted = await request(app)
-    .post("/api/auth/accept-invite")
-    .send({ token: approved.body.token, password: PASSWORD });
-  assert.equal(accepted.status, 201);
-  assert.equal(accepted.body.user.email, email);
-  assert.equal(accepted.body.user.role, "VIEWER");
-
-  const reviewed = await prisma.accessRequest.findUnique({ where: { id: pending.id } });
-  assert.equal(reviewed.status, "APPROVED");
 });
 
 test("a viewer cannot access admin surfaces", async () => {
