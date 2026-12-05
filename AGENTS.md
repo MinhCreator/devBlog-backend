@@ -20,8 +20,8 @@ Not part of the Next.js frontend build/deploy. Has its own `package.json`, `pris
 
 ```
 backend/
-  index.js              App entry: assertAuthConfig, createApp, listen, graceful shutdown (always listens)
-  server-dev.js         Dev entry (--watch): asserts auth + R2 config, listens, graceful shutdown
+  index.js              App entry: createApp + listen on config.port (always listens); no config assertion
+  server.js             Dev/prod entry (--watch): assertAuthConfig + assertR2Config, createApp, listen, graceful shutdown
   api/index.js          Serverless export (vercel.json maps all requests here): createApp + export default
   vercel.json           Vercel deployment config
   .env / .env.example   Runtime config (copy .env.example to .env)
@@ -54,6 +54,7 @@ backend/
     profiles/           router             (blog: profile by handle + follow/unfollow)
     upload/             router + service + common + storage (R2 presigned uploads at /api/uploads)
     swagger/            swagger docGen
+    lib/                env helpers (intEnv, boolEnv, listEnv) used by config
   tests/                auth, authz, rate-limit, upload (+ helpers/)
   docs/                 architecture.md, auth.md, upload.md, posts.md, tags.md,
                         comments.md, discussions.md, profiles.md, adr/, html visuals
@@ -73,9 +74,9 @@ backend/
 
 ## Commands (run with `bun` from `backend/`)
 
-- `bun dev` — `node --watch index.js`, http://localhost:3000
-- `bun devMode` — `node --watch server-dev.js` (asserts R2 config too)
-- `bun start` — production server (`node index.js`)
+- `bun dev` — `node --watch server.js`, http://localhost:3000
+- `bun devMode` — `node --watch server.js` (asserts auth + R2 config too)
+- `bun start` — production server (`node server.js`)
 - `bun build` — `prisma generate`
 - `bun test` — `NODE_ENV=test node --test tests/`
 - `bun db:generate` — `prisma generate`
@@ -83,13 +84,12 @@ backend/
 - `bun db:studio` — Prisma Studio
 - `bun db:local` — `node scripts/local-db.mjs` (embedded Postgres for local/dev)
 - `bun docGen` — `node ./src/swagger/swagger.js` (regenerate Swagger docs)
-- `bun lint` — ESLint (config at `eslint.config.mjs`)
-- `prisma validate` — validate `prisma/schema.prisma`
 - `bun seed` — `prisma db seed`
+- `prisma validate` — validate `prisma/schema.prisma`
 
 ## Data model (blog-relevant; Prisma `prisma/schema.prisma`)
 
-Kept existing WMS/auth models intact; added Kernel blog models:
+Kept existing auth models intact; added Kernel blog models:
 
 - `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `tokenVersion`, **`lastLoginAt`**, **`failedLoginCount`**, **`lockedUntil`**, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, `createdAt`, `updatedAt`
 - `Post`: `id`, `slug` (`@unique`), `title`, `dek?`, `body`, `coverSeed?`, `coverAlt?`, `status` (`PostStatus`: DRAFT|PUBLISHED), `publishedAt?`, `authorId → User`, `readMinutes`, `reactionCount`, `commentCount`, `isFeatured`, `isStaffPick`, `tags PostTag[]`, `comments Comment[]`, `reactions Reaction[]`, `createdAt`, `updatedAt`
@@ -112,8 +112,10 @@ Notifications (existing, `requireAuth`): `GET /notifications`
 Uploads (new, `requireAuth` + `upload:read`/`upload:write`): `POST /uploads/images/presign`, `POST /uploads/images/:id/confirm`, `GET /uploads/images`, `GET /uploads/images/:id/content`, `DELETE /uploads/images/:id`
 Blog (new):
 - `GET /posts` — query `?tag=`, `?author=`, `?status=`, `?sort=latest|trending|for-you`, `?page=`, `?limit=`
+- `GET /posts/search` — query `?q=`, `?tag=`, `?sort=`, `?page=`, `?limit=`
 - `GET /posts/:slug`
 - `GET /posts/me` (auth) — author's own posts incl. drafts
+- `GET /posts/trending/tags`, `GET /posts/trending/topics`, `GET /posts/trending/developers`, `GET /posts/trending/weekly`
 - `POST /posts` (auth, `post:write`) — create; body: `title`, `body`, `dek?`, `coverSeed?`, `coverAlt?`, `readMinutes?`, `isFeatured?`, `isStaffPick?`, `status` (DRAFT|PUBLISHED), `tags string[]`
 - `PATCH /posts/:id` (auth, `post:write`, owner or ADMIN)
 - `DELETE /posts/:id` (auth, `post:write`, owner or ADMIN)

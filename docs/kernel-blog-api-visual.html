@@ -245,7 +245,7 @@ curl -s -X POST $BASE/auth/register \
     <div class="stepdetail" id="stepDetail" role="status" aria-live="polite"></div>
     <h3>Module map</h3>
     <div class="tblwrap"><table><thead><tr><th>Path</th><th>Job</th></tr></thead><tbody>
-      <tr><td><code>index.js</code></td><td>boot, listen, graceful shutdown (SIGINT/SIGTERM, 10s hard timeout)</td></tr>
+      <tr><td><code>server.js</code></td><td>boot, listen, graceful shutdown (SIGINT/SIGTERM, 10s hard timeout)</td></tr>
       <tr><td><code>src/app.js</code></td><td>chain, mounts <span class="mono">/health · /ready · /api · /api/v1</span> · 404 + error handler</td></tr>
       <tr><td><code>src/errors.js</code></td><td><span class="mono">ApiError{status,code,message,details}</span> + factories <span class="mono">badRequest/unauthorized/forbidden/notFound/tooManyRequests</span></td></tr>
       <tr><td><code>src/middleware/request-context.js</code></td><td>request id + correlation tracking per request</td></tr>
@@ -416,7 +416,7 @@ node --test --test-name-pattern="logout" tests/</pre></div>
       <div><h3>Release steps</h3><pre>bun install
 bun db:generate
 bun db:push     # once per deploy, before traffic
-bun start           # node index.js (pm2 / systemd / docker)</pre>
+bun start           # node server.js (pm2 / systemd / docker)</pre>
       <div class="callout okk">Graceful: SIGINT/SIGTERM drains, disconnects Prisma, 10s hard timeout — safe for <span class="mono">pm2 reload</span> and rolling restarts.</div></div>
       <div><h3>Gap list → roadmap (arch §5)</h3>
         <div class="tblwrap"><table style="min-width:0"><thead><tr><th>Concern</th><th>Now</th><th>Next</th></tr></thead><tbody>

@@ -87,7 +87,7 @@ Next: full setup reference → §1 · endpoints & payloads → §4 · errors →
 | `TRUST_PROXY_HOPS` | no | `0` | Reverse-proxy hops in front of the app (express `trust proxy`) |
 | `COOKIE_SAME_SITE` | no | `lax` | Refresh-cookie SameSite mode (`strict`/`lax`/`none`; `none` requires production) |
 | `RATE_LIMIT_STORE` | no | `postgres` | `postgres` shares limits across replicas; `memory` for single process |
-| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | no | — | Cloudflare R2 credentials (required by `server-dev.js`) |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | no | — | Cloudflare R2 credentials (required by `server.js`) |
 | `R2_BUCKET_NAME` | no | `devblog-images` | R2 bucket name |
 | `R2_ENDPOINT` | no | — | optional S3 endpoint override (local MinIO, tests) |
 
@@ -105,7 +105,7 @@ bun db:local           # optional: local Postgres (embedded, no install)
 bun db:push            # create tables from prisma/schema.prisma
 bun db:generate        # regenerate the Prisma client
 bun dev                # start API with --watch (index.js)
-bun devMode            # start dev server (server-dev.js, asserts R2 config)
+bun devMode            # start dev server (server.js, asserts auth + R2 config)
 bun test               # integration tests (spins up its own Postgres)
 ```
 

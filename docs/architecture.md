@@ -60,9 +60,9 @@ Three entry points:
 
 | File | Role |
 |---|---|
-| `index.js` | `bun start` / `bun dev` — `assertAuthConfig()`, `createApp()` from `src/app.js`; listens on `config.port`; graceful shutdown on `SIGINT`/`SIGTERM` (10s hard timeout) |
-| `server-dev.js` | `bun devMode` — `assertAuthConfig()` + `assertR2Config()`, `createApp()`, listens, graceful shutdown |
-| `api/index.js` | serverless export (`vercel.json` maps all requests here) — `assertAuthConfig()`, `createApp()`, `export default app` (no listen) |
+| `index.js` | standalone entry — `createApp()` + `app.listen(config.port)`; no config assertion, no graceful shutdown |
+| `server.js` | `bun start` / `bun dev` / `bun devMode` — `assertAuthConfig()` + `assertR2Config()`, `createApp()`, listens on `config.port`, graceful shutdown on `SIGINT`/`SIGTERM` (10s hard timeout) |
+| `api/index.js` | serverless export (`vercel.json` maps all requests here) — `createApp()`, `export default app` (no listen, no config assertion) |
 
 Per-request order (`src/app.js`):
 
@@ -89,7 +89,7 @@ Config: `src/config.js` reads `.env` via `dotenv` (`PORT`, `DATABASE_URL`, `DIRE
 
 | Path | Responsibility |
 |---|---|
-| `index.js` · `api/index.js` · `server-dev.js` | the three entry points above |
+| `index.js` · `api/index.js` · `server.js` | the three entry points above |
 | `src/app.js` | middleware chain, router mounting, 404 + error handler, `/health`, `/ready` |
 | `src/config.js` | env parsing + validation (`assertAuthConfig`, `assertR2Config`) |
 | `src/prisma.js` | shared `PrismaClient` instance |

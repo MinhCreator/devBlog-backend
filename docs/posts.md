@@ -7,7 +7,7 @@ Blog posts — create, read, update, delete, and react to articles in the Kernel
 - Post authors can edit/delete their own posts; `ADMIN` can edit/delete any post.
 - Drafts are only visible to their author (via `GET /api/posts/me`) and `ADMIN`.
 - Rate tiers: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for POST/PATCH/DELETE.
-- All `GET` collection routes return `{ data: [...], meta: { total, page, limit, pages } }`.
+- List routes (`GET /api/posts`, `GET /api/posts/search`, `GET /api/posts/me`, `GET /api/posts/:postId/comments`) return `{ data: [...], meta: { total, page, limit, pages } }`. The trending routes return `{ data: [...] }`.
 
 ---
 
@@ -29,6 +29,26 @@ Query params:
 ```bash
 curl -s "$BASE/api/posts?tag=typescript&sort=trending&page=1&limit=10"
 # Base URL: http://localhost:3000 (start with `bun dev`)
+```
+
+Response: `{ data: [Post, …], meta: { total, page, limit, pages } }`
+
+---
+
+### GET `/api/posts/search`
+Search posts by full-text query, with optional tag filter and sort.
+
+Query params:
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `q` | string | — | Full-text search query |
+| `tag` | string | — | Filter by tag slug |
+| `sort` | string | `latest` | `latest` \| `trending` \| `for-you` |
+| `page` | int | 1 | Page number |
+| `limit` | int | 20 | Page size (max 100) |
+
+```bash
+curl -s "$BASE/api/posts/search?q=typescript&tag=frontend&sort=trending&page=1&limit=10"
 ```
 
 Response: `{ data: [Post, …], meta: { total, page, limit, pages } }`
@@ -152,6 +172,46 @@ curl -s -X POST "$BASE/api/posts/<post-id>/reactions" -H "Authorization: Bearer 
 ```
 
 Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
+
+---
+
+### GET `/api/posts/trending/tags`
+Get trending tags.
+
+Query params: `limit` (int, max 20, default 10).
+
+```bash
+curl -s "$BASE/api/posts/trending/tags?limit=10"
+```
+
+Response: `{ data: [Tag, …] }`
+
+---
+
+### GET `/api/posts/trending/topics`
+Get trending topics.
+
+Query params: `limit` (int, max 20, default 10).
+
+Response: `{ data: [Topic, …] }`
+
+---
+
+### GET `/api/posts/trending/developers`
+Get popular developers.
+
+Query params: `limit` (int, max 20, default 10).
+
+Response: `{ data: [Developer, …] }`
+
+---
+
+### GET `/api/posts/trending/weekly`
+Get weekly highlights.
+
+Query params: `limit` (int, max 10, default 3).
+
+Response: `{ data: [Highlight, …] }`
 
 ---
 
