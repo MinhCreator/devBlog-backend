@@ -34,6 +34,7 @@ function publicUser(user) {
     github: user.github,
     twitter: user.twitter,
     avatarUrl: user.avatarUrl,
+    coverUrl: user.coverUrl,
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
   };
@@ -93,6 +94,50 @@ usersRouter.get(
 );
 
 usersRouter.patch(
+  "/me",
+  requireAuth,
+  rate_limit(1, 60, undefined),
+  async (req, res) => {
+    const id = req.principal.userId;
+    const existing = await prisma.user.findUnique({
+      where: { id },
+    });
+    if (!existing) throw ApiError.notFound("User not found");
+
+    const data = {};
+    if (req.body.name !== undefined) data.name = req.body.name || null;
+    if (req.body.handle !== undefined) data.handle = req.body.handle || null;
+    if (req.body.bio !== undefined) data.bio = req.body.bio || null;
+    if (req.body.location !== undefined) data.location = req.body.location || null;
+    if (req.body.website !== undefined) data.website = req.body.website || null;
+    if (req.body.github !== undefined) data.github = req.body.github || null;
+    if (req.body.twitter !== undefined) data.twitter = req.body.twitter || null;
+    if (req.body.avatarUrl !== undefined) data.avatarUrl = req.body.avatarUrl || null;
+    if (req.body.coverUrl !== undefined) data.coverUrl = req.body.coverUrl || null;
+
+    try {
+      const updated = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.update({
+          where: { id },
+          data,
+        });
+        await recordAudit(tx, req, {
+          action: "user.update_me",
+          entityType: "User",
+          entityId: id,
+          before: publicUser(existing),
+          after: publicUser(user),
+        });
+        return user;
+      });
+      res.json(publicUser(updated));
+    } catch (err) {
+      toPrismaError(err, "User");
+    }
+  },
+);
+
+usersRouter.patch(
   "/:id",
   requirePermission("user:write"),
   rate_limit(1, 60, undefined),
@@ -134,6 +179,7 @@ usersRouter.patch(
     if (req.body.github !== undefined) data.github = req.body.github || null;
     if (req.body.twitter !== undefined) data.twitter = req.body.twitter || null;
     if (req.body.avatarUrl !== undefined) data.avatarUrl = req.body.avatarUrl || null;
+    if (req.body.coverUrl !== undefined) data.coverUrl = req.body.coverUrl || null;
 
     const securityChange =
       (data.role !== undefined && data.role !== existing.role) ||

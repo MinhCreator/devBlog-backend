@@ -60,6 +60,7 @@ function publicUser(user) {
     github: user.github,
     twitter: user.twitter,
     avatarUrl: user.avatarUrl,
+    coverUrl: user.coverUrl,
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
   };

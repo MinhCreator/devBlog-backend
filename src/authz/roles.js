@@ -37,9 +37,13 @@ const VIEWER_EXCLUDED_READS = new Set([
   P.USER_READ,
   P.AUDIT_READ,
 ]);
-const VIEWER_PERMISSIONS = READ_PERMISSIONS.filter(
-  (permission) => !VIEWER_EXCLUDED_READS.has(permission),
-);
+const VIEWER_PERMISSIONS = [
+  ...READ_PERMISSIONS.filter((permission) => !VIEWER_EXCLUDED_READS.has(permission)),
+  // Self-service profile media (avatar/cover). Upload routes are ownership-
+  // gated (uploaderId / assertEntityAccess), so a viewer can only upload and
+  // confirm images attached to their own user record.
+  P.UPLOAD_WRITE,
+];
 
 export const ROLE_PERMISSIONS = Object.freeze({
   ADMIN: ALL_PERMISSIONS,

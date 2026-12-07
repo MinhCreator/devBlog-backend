@@ -170,3 +170,4 @@ The backend is gitignored by the root repo (`/backend`); changes here are tracke
 - `master` branch is alive on production (must be carefull when merging other to master)
 - `https://dev-blog-backend-topaz.vercel.app/` this main domain of `dev-blog-backend`
 - `<new feature/test feature/patched>/bug fix` template for new branch creation to separated `master` branch and keep stable `master`
+- `wmsos.dpdns.org` is link to access image after upload

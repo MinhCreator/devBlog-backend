@@ -29,6 +29,7 @@ function authorPublic(user) {
     following: user._count?.following ?? 0,
     joined: user.createdAt ? user.createdAt.toISOString() : null,
     avatarUrl: user.avatarUrl,
+    coverUrl: user.coverUrl,
   };
 }
 
