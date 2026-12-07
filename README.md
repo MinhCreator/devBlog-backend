@@ -1,0 +1,395 @@
+# Kernel Blog API
+
+**Express 5 + Prisma ORM v7 + PostgreSQL** backend for the [Kernel developer community blog](https://github.com/MinhCreator/dev-blog).
+
+Serves a REST API under `/api` and `/api/v1` for posts, tags, comments, discussions, profiles, image uploads, auth, audit, and notifications. Reuses JWT access/refresh (HttpOnly cookies), rate-limiting, mutation audit, and notification infrastructure.
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|------------|
+| Runtime | Node.js (ES modules, `"type": "module"`) |
+| Framework | Express 5.2.1 |
+| ORM | Prisma 7.10.0 + `@prisma/adapter-pg` (PostgreSQL / Supabase pgbouncer) |
+| Auth | `jsonwebtoken` access + refresh tokens (HttpOnly cookies), `bcryptjs` passwords |
+| Uploads | `@aws-sdk/client-s3` + presigner (Cloudflare R2 S3-compatible) |
+| Logging | `pino` + `pino-http` + `pino-pretty` (dev) |
+| Docs | `swagger-autogen` + `swagger-ui-express` (static artifact) |
+| Tests | Node `--test` + `supertest`, `embedded-postgres` for local DB |
+| Package Manager | bun 1.4.4 (npm also works); lockfiles: `bun.lock` + `package-lock.json` |
+
+## Project Structure
+
+```
+blog-backend/
+├── index.js              # Serverless export (Vercel): createApp + export default
+├── server.js             # Dev/prod entry (--watch): assertAuthConfig + assertR2Config, listen, graceful shutdown
+├── api/index.js          # Vercel route handler (maps all requests to createApp)
+├── vercel.json           # Vercel deployment config
+├── .env / .env.example   # Runtime config (copy .env.example to .env)
+├── prisma7.config.ts     # Prisma config (datasource URL from DIRECT_URL)
+├── prisma/
+│   ├── schema.prisma     # Data model (single source of truth)
+│   ├── migrations/       # SQL migrations
+│   └── seed.js           # Idempotent bootstrap + Kernel blog demo data
+├── src/
+│   ├── app.js            # createApp(): security headers, request context, pino http,
+│   │                     # mutation audit, CORS, json, cookies, rate limit, mounts routers
+│   ├── config.js         # config object + assertAuthConfig() / assertR2Config()
+│   ├── errors.js         # ApiError (status, code, message, details) + static helpers
+│   ├── logger.js         # shared pino logger
+│   ├── prisma.js         # PrismaClient instance (PrismaPg adapter over DATABASE_URL)
+│   ├── middleware/       # error-handler, rate-limiting, rate-limit-store, request-context,
+│   │                     # pino-http, mutation-audit, require-auth, require-role
+│   ├── authz/            # policy (principalFromUser, can, requirePermission, requireAnyPermission),
+│   │                     # permissions, roles, audit, scope
+│   ├── auth/             # router, service, token, validate (register/login/refresh/logout/me,
+│   │                     # request-access, invites, accept-invite, access-requests,
+│   │                     # forgot-password, reset-password, logout-all)
+│   ├── users/            # router (user list/get/patch, revoke sessions)
+│   ├── audit/            # router (audit event listing)
+│   ├── notification/     # router + index (notification listing, createNotification)
+│   ├── posts/            # router + service   (blog: list/get/me/create/patch/delete/reactions)
+│   ├── tags/             # router             (blog: tag list/get/search)
+│   ├── comments/         # router             (blog: post comments + replies + reactions)
+│   ├── discussions/      # router             (blog: threads + replies + search)
+│   ├── profiles/         # router             (blog: profile by handle + follow/unfollow + search)
+│   ├── upload/           # router + service + common + storage (R2 presigned uploads at /api/uploads)
+│   ├── swagger/          # swagger docGen
+│   └── lib/              # env helpers (intEnv, boolEnv, listEnv) used by config
+├── tests/                # auth, authz, rate-limit, upload (+ helpers/)
+├── docs/                 # architecture.md, auth.md, upload.md, posts.md, tags.md,
+│   │                     # comments.md, discussions.md, profiles.md, adr/, html visuals
+├── .agents/skills/       # Prisma-focused agent skills
+└── scripts/              # local-db.mjs (embedded Postgres for local/dev)
+```
+
+## Conventions
+
+- Route files export a named `Router` (e.g. `export const postsRouter = Router()`) mounted in `src/app.js`.
+- Booleans start with `is`/`has`.
+- Errors use `ApiError` from `src/errors.js` (`badRequest`, `unauthorized`, `forbidden`, `conflict`, `notFound`, `tooManyRequests`) → JSON `{ error: { code, message, details? } }`.
+- Auth: `requireAuth` verifies bearer JWT + re-checks DB `isActive`/`tokenVersion`/`lockedUntil` every request; sets `req.auth` (token payload) and `req.principal` (authorization principal). `requirePermission(permission)` guards on `principal.permissions` (ADMIN bypasses). `AUTHZ_MODE=enforce` denies; `log` shadows.
+- Pagination / validation helpers live in `src/upload/common.js`: `parsePagination`, `pagedResponse`, `assertUuid`, `optionalUuid`, `requireString`, `optionalString`, `requireEnum`, `toPrismaError`.
+- Rate limiting: named tiers (`registerLimiter`, `authLimiter`, `sessionLimiter`, `readLimiter`, `writeLimiter`, `txnWriteLimiter`, `heavyLimiter`, `globalLimiter`, plus `limiter` alias); keyed by authenticated `user:<sub>` or IP+email; draft-8 headers; Postgres store by default, memory in tests.
+- UUID primary keys (`@db.Uuid`), `createdAt`/`updatedAt` `@updatedAt`, soft patterns via `isActive`.
+- Security roles: `ADMIN`, `MANAGER`, `VIEWER` (no OFFICE/OPERATOR in the schema).
+
+## Commands (run with `bun` from `blog-backend/`)
+
+| Command | Description |
+|---------|-------------|
+| `bun dev` | `node --watch server.js`, http://localhost:3000 |
+| `bun devMode` | `node --watch server.js` (asserts auth + R2 config too) |
+| `bun start` | production server (`node server.js`) |
+| `bun build` | `prisma generate` |
+| `bun test` | `NODE_ENV=test node --test tests/` |
+| `bun db:generate` | `prisma generate` |
+| `bun db:push` | `prisma db push` (apply schema to DB) |
+| `bun db:studio` | Prisma Studio |
+| `bun db:local` | `node scripts/local-db.mjs` (embedded Postgres for local/dev) |
+| `bun docGen` | `node ./src/swagger/swagger.js` (regenerate Swagger docs) |
+| `bun seed` | `prisma db seed` |
+| `prisma validate` | validate `prisma/schema.prisma` |
+
+## Quick Start
+
+```bash
+# 1. Install dependencies
+bun install
+
+# 2. Configure environment
+cp .env.example .env
+# Edit .env: set DATABASE_URL, JWT_SECRET (min 16 chars), R2 creds if using uploads
+
+# 3. Generate a JWT secret (if not set)
+node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" >> .env
+
+# 4. Start local Postgres (embedded, no Docker needed)
+bun db:local   # runs on :5432, keep this terminal open
+
+# 5. Push schema + seed (in another terminal)
+bun db:push
+bun seed       # creates admin + demo users/posts/tags if SEED_DEMO_DATA=true
+
+# 6. Start dev server
+bun dev        # http://localhost:3000
+```
+
+### Smoke Test
+
+```bash
+BASE=http://localhost:3000
+curl -s $BASE/health
+# {"status":"ok","uptime":...}
+
+curl -s -X POST $BASE/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"demo@kernel.test","password":"secret-pass-1"}'
+# 201 with user + accessToken; refreshToken set as HttpOnly cookie on /api/auth
+```
+
+**Expected:** `200` health · `201` register · `200` login/me/refresh · `204` logout · `401` reuse after logout.
+
+## Environment Variables
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `DATABASE_URL` | — | Postgres string, e.g. `postgresql://postgres:postgres@127.0.0.1:5432/kernel?pgbouncer=true` |
+| `JWT_SECRET` | — (required) | HS256, ≥16 chars, enforced by `assertAuthConfig()` |
+| `JWT_ACCESS_TTL` | `15m` | any jsonwebtoken lifetime |
+| `JWT_REFRESH_TTL_DAYS` | `7` | opaque token, SHA-256 stored |
+| `BCRYPT_ROUNDS` | `10` | passwords + staff PINs (12+ for production) |
+| `PORT` / `CORS_ORIGIN` | `3000` / `http://localhost:3000` | comma-separated origins allowed |
+| `RATE_LIMIT_STORE` | `postgres` | shared counter store; `memory` in test |
+| `AUTHZ_MODE` | `enforce` | `log` shadows denials, `enforce` denies |
+| `ALLOW_SELF_REGISTRATION` | `false` | invite-only by default; `true` only for local/demo |
+| `COOKIE_SAME_SITE` | `lax` | `none` requires `NODE_ENV=production` + HTTPS |
+
+See `.env.example` for all rate-limit and R2 upload variables.
+
+## Data Model (Prisma `prisma/schema.prisma`)
+
+### Core Auth Models
+- **User** — email, passwordHash, role (ADMIN/MANAGER/VIEWER), isActive, tokenVersion, lockedUntil, blog fields (handle, bio, avatar, links)
+- **RefreshToken** — tokenHash (SHA-256), userId, tokenVersion, expiresAt, revokedAt
+- **PasswordResetToken** — tokenHash, userId, expiresAt, usedAt
+- **Invite** — email, role, tokenHash, invitedById, expiresAt, acceptedAt
+- **AccessRequest** — email, name, reason, status, reviewedById, reviewedAt
+
+### Blog Models
+- **Post** — slug (@unique), title, dek, body, coverSeed, coverAlt, status (DRAFT/PUBLISHED), publishedAt, authorId, readMinutes, reactionCount, commentCount, isFeatured, isStaffPick, tags (PostTag[])
+- **Tag** — slug (@unique), label, description, tone, posts (PostTag[])
+- **PostTag** — composite PK (postId, tagId)
+- **Comment** — postId, authorId, parentId (self-relation), body, reactionCount, replies
+- **Reaction** — userId, postId?/commentId?, type (LIKE/LOVE), unique per user+post/comment
+- **Follow** — followerId, followingId, unique composite
+- **Discussion** — title, authorId, tagSlugs[], isAnswered, replyCount, activity, replies
+- **DiscussionReply** — discussionId, authorId, body
+
+### System Models
+- **AuditEvent** — action, entityType, entityId, actorUserId, before/after (JSON), ip, userAgent, requestId
+- **Notification** — userId, title, detail, tone, read, action, entityType, entityId, link
+- **FileUpload** — purpose (POST_COVER/POST_IMAGE/AVATAR), entityType, entityId, mime, sizeBytes, storagePath (@unique → R2 key), status (PENDING/COMPLETED/FAILED/EXPIRED), expiresAt, uploaderId
+- **RateLimitCounter** — key, totalHits, resetAt
+
+### Enums (Postgres-native)
+- `UserRole`: `ADMIN`, `MANAGER`, `VIEWER`
+- `PostStatus`: `DRAFT`, `PUBLISHED`
+- `ReactionType`: `LIKE`, `LOVE`
+- `FileUploadStatus`: `PENDING`, `COMPLETED`, `FAILED`, `EXPIRED`
+- `ImagePurpose`: `POST_COVER`, `POST_IMAGE`, `AVATAR`
+
+## API Reference (mounted under `/api` and `/api/v1`)
+
+### Auth
+| Method | Path | Guard | Description |
+|--------|------|-------|-------------|
+| GET | `/health` | PUB | Liveness `{status, uptime}` |
+| GET | `/ready` | PUB | Readiness DB ping |
+| POST | `/auth/register` | PUB | Email+password → 201 user+pair · 409 dup · disabled by default |
+| POST | `/auth/login` | PUB | 200 user+pair · 401 generic (no user enumeration) |
+| GET | `/auth/me` | BEARER | Returns user + permissions |
+| POST | `/auth/refresh` | PUB | Rotates pair · reuse burns family → 401 |
+| POST | `/auth/logout` | PUB | Idempotent |
+| POST | `/auth/forgot-password` | PUB | 202 accepted · reset link (demo only) |
+| POST | `/auth/reset-password` | PUB | {token, newPassword} → {status: OK} |
+| POST | `/auth/logout-all` | BEARER | Revoke all sessions, new tokenVersion |
+
+**Not implemented in current codebase:** `/auth/invites`, `/auth/accept-invite`, `/auth/request-access`, `/auth/staff-login` — documented but not routed.
+
+### Users (`requireAuth` + `user:read`/`user:write`)
+| Method | Path | Guard | Description |
+|--------|------|-------|-------------|
+| GET | `/users` | PERM `user:read` | Paged list, filter by role/isActive/search |
+| GET | `/users/:id` | PERM `user:read` | User by id |
+| PATCH | `/users/:id` | PERM `user:write` + owner/admin | Partial update (security change revokes sessions) |
+| DELETE | `/users/:id` | PERM `user:write` + owner/admin | Delete user |
+| POST | `/users/:id/revoke-sessions` | PERM `user:write` | Revoke all user sessions |
+
+### Posts (`requireAuth` + `post:write` for writes, BEARER for reads)
+| Method | Path | Guard | Description |
+|--------|------|-------|-------------|
+| GET | `/posts` | BEARER | `?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit` → paged |
+| GET | `/posts/me` | BEARER | Author's own posts incl. drafts |
+| GET | `/posts/search` | BEARER | `?q ?tag ?sort ?page ?limit` → paged search |
+| GET | `/posts/:slug` | BEARER | Published post by slug |
+| GET | `/posts/trending/tags` | BEARER | `?limit` → trending tags |
+| GET | `/posts/trending/topics` | BEARER | `?limit` → trending topics |
+| GET | `/posts/trending/developers` | BEARER | `?limit` → popular developers |
+| GET | `/posts/trending/weekly` | BEARER | `?limit` → weekly highlights |
+| POST | `/posts` | PERM `post:write` | Create: title, body, dek?, coverSeed?, coverAlt?, readMinutes?, isFeatured?, isStaffPick?, status, tags[] |
+| PATCH | `/posts/:id` | PERM `post:write` + owner/admin | Partial update |
+| DELETE | `/posts/:id` | PERM `post:write` + owner/admin | Delete |
+| POST | `/posts/:id/reactions` | PERM `post:write` | `{type: LIKE\|LOVE}` toggle |
+
+### Tags (BEARER)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/tags` | `?page ?limit` → paged |
+| GET | `/tags/search` | `?q ?page ?limit` → search by slug/label/description |
+| GET | `/tags/:slug` | Tag by slug |
+
+### Comments (`requireAuth` + `comment:write` for writes, BEARER for reads)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/posts/:postId/comments` | `?page ?limit` → paged top-level + replies (25) |
+| POST | `/comments` | `{postId, body, parentId?}` → 201 |
+| POST | `/comments/:id/reactions` | `{type?: LIKE\|LOVE}` toggle |
+
+### Discussions (BEARER for reads, `discussion:write` for writes)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/discussions` | `?tag ?answered ?page ?limit` → paged |
+| GET | `/discussions/search` | `?q ?page ?limit` → search by title/tagSlugs |
+| GET | `/discussions/:id` | Thread with replies (50) |
+| POST | `/discussions` | `{title, tagSlugs[]}` → 201 |
+| POST | `/discussions/:id/replies` | `{body}` → 201 |
+
+### Profiles (BEARER for reads, `profile:write` for follow/unfollow)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/profiles/search` | `?q ?page ?limit` → search by handle/name/bio |
+| GET | `/profiles/:handle` | Public profile + recent posts + isFollowing |
+| POST | `/profiles/:handle/follow` | Follow (400 if self) |
+| DELETE | `/profiles/:handle/follow` | Unfollow |
+
+### Audit (`requireAuth` + `audit:read`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/audit` | Admin sees all; others see own events only |
+| GET | `/audit/:id` | Admin or actor only |
+
+### Notifications (`requireAuth` + `notification:read`/`notification:write`)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/notifications` | User's notifications (unreadCount included) |
+| PATCH | `/notifications/:id/read` | Mark single as read |
+| POST | `/notifications/mark-all-read` | Mark all as read |
+| DELETE | `/notifications/:id` | Delete single |
+| POST | `/notifications` | Create notification (internal) |
+
+### Uploads (`requireAuth` + `upload:read`/`upload:write`)
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/uploads/images/presign` | `{purpose,contentType,sizeBytes,entityType?,entityId?,width?,height?}` → `{uploadUrl,headers,expiresIn}` |
+| POST | `/uploads/images/:id/confirm` | Verify upload → COMPLETED |
+| GET | `/uploads/images` | Paged, filter by purpose/status/entity |
+| GET | `/uploads/images/:id/content` | 302 redirect to signed GET URL |
+| DELETE | `/uploads/images/:id` | Delete upload + object |
+
+**Upload flow:** presign → PUT directly to R2 (with returned headers) → confirm. Server verifies size, content-type, and magic bytes before marking COMPLETED.
+
+## Auth & Security
+
+- **Access token**: JWT (HS256), 15m TTL, payload `{ sub, email, role, tokenVersion, iss: "devblog-auth" }`, sent as `Authorization: Bearer <token>`
+- **Refresh token**: Opaque 48-byte base64url, SHA-256 stored in DB, 7d TTL, HttpOnly cookie on `/api/auth` (SameSite=lax, Secure in production)
+- **Rotation**: `/auth/refresh` revokes old token atomically in same transaction; reuse of a revoked/expired token revokes **all** user sessions → 401
+- **Lockout**: 5 failed logins → 15min lock (`AUTH_MAX_FAILED_LOGINS`, `AUTH_LOCK_MINUTES`)
+- **No user enumeration**: Unknown email, wrong password, inactive account all return `401 Invalid email or password`
+- **Token version**: Incremented on security changes (role, isActive, password reset, logout-all) → invalidates all existing access tokens immediately
+
+## Rate Limiting
+
+| Tier | Window | Max | Applied To |
+|------|--------|-----|------------|
+| `registerLimiter` | 60m | 5 | `/auth/register`, `/auth/forgot-password` |
+| `authLimiter` | 15m | 10 | `/auth/login` (skipSuccessfulRequests) |
+| `sessionLimiter` | 15m | 60 | `/auth/refresh`, `/auth/logout`, `/auth/reset-password` |
+| `readLimiter` | 1m | 120 | All GET list/detail endpoints |
+| `writeLimiter` | 1m | 60 | All POST/PATCH/DELETE blog endpoints |
+| `globalLimiter` | 15m | 1000 | All requests (except /health, /api-docs) |
+
+Keyed by authenticated `user:<sub>` or IP+email (NAT-safe). Draft-8 `RateLimit-*` headers on responses.
+
+## Error Envelope
+
+All errors return JSON:
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Invalid title",
+    "details": [{ "field": "title", "message": "title is required" }]
+  }
+}
+```
+
+| HTTP | Code | Typical Cause |
+|------|------|---------------|
+| 400 | `VALIDATION_ERROR` | missing field, bad UUID/enum, empty title/body, P2003 FK |
+| 400 | `INVALID_JSON` | malformed body |
+| 401 | `UNAUTHORIZED` | no/malformed/expired bearer · bad login · revoked refresh |
+| 403 | `FORBIDDEN` | VIEWER on write routes · editing another user's post · missing permission |
+| 404 | `NOT_FOUND` | unknown id/route · P2025 |
+| 409 | `CONFLICT` | dup email, handle, slug · P2002 |
+| 410 | `UPLOAD_EXPIRED` | presigned URL expired |
+| 413 | `PAYLOAD_TOO_LARGE` | JSON body > 64 KB or upload size mismatch |
+| 429 | `TOO_MANY_REQUESTS` | rate limit tier exceeded |
+| 500 | `INTERNAL_ERROR` | logged server-side, never leaked |
+
+Prisma errors mapped in `src/upload/common.js`: `P2002`→409, `P2025`→404, `P2003`→400.
+
+## Testing
+
+```bash
+# All tests
+bun test
+
+# Single file
+node --test tests/auth.test.js
+
+# Pattern
+node --test --test-name-pattern="logout" tests/
+```
+
+**Harness** (`tests/helpers/db.js`): Boots embedded PG on `5600+pid%300` → sets env → `prisma db push` → dynamic `import()` app **after** env. One DB per file. Always `$disconnect + stop()` in `after()`.
+
+## Deployment
+
+### Vercel (Serverless)
+- `vercel.json` routes all requests to `api/index.js`
+- `api/index.js` exports `createApp()` directly (no config assertion, always listens)
+- Set env vars in Vercel dashboard: `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `R2_*`, etc.
+
+### Traditional (pm2 / systemd / Docker)
+```bash
+bun install
+bun db:generate
+bun db:push     # once per deploy, before traffic
+bun start       # node server.js
+```
+
+**Graceful shutdown**: SIGINT/SIGTERM drains, disconnects Prisma, 10s hard timeout — safe for `pm2 reload` and rolling restarts.
+
+### Swagger/OpenAPI
+```bash
+bun docGen
+# Static artifact at src/swagger/swagger-output.json (not served by the app)
+```
+
+## Related Documentation
+
+| File | Description |
+|------|-------------|
+| `docs/architecture.md` | System architecture |
+| `docs/auth.md` | Auth flow details |
+| `docs/upload.md` | R2 presigned uploads |
+| `docs/posts.md` | Posts API |
+| `docs/tags.md` | Tags API |
+| `docs/comments.md` | Comments API |
+| `docs/discussions.md` | Discussions API |
+| `docs/profiles.md` | Profiles & follow API |
+| `docs/adr/` | Architecture Decision Records |
+| `docs/api-flow-analyst.html` | Interactive middleware trace + flow replay + ledger |
+| `docs/kernel-blog-api-visual.html` | Visual manifest: run, lifecycle, map, data model, lab, endpoints, auth, errors, ops |
+
+## Frontend Integration
+
+The separate Next.js 16 frontend (`../dev-blog`) consumes this API via `NEXT_PUBLIC_API_URL` (default `http://localhost:3000/api`). It uses a Zod-validated fetch client in `src/lib/api.ts` with single-flight refresh on concurrent 401s.
+
+Blog calls are identical: `apiFetch<T>("/api/posts", …)` with the paged envelope `{data, meta:{total,page,limit,pages}}`.
+
+## License
+
+MIT — see `package.json` for author.

@@ -5,6 +5,7 @@ Blog tags — list and view tags used to categorize posts and discussions. Mount
 - **Reads are public** (no auth required).
 - Rate tier: `readLimiter` (120/min).
 - Returns `{ data: [...], meta: { total, page, limit, pages } }` for listing.
+- Also supports full-text search: `GET /api/tags/search?q=...`
 
 ---
 
@@ -36,6 +37,25 @@ curl -s "$BASE/api/tags/typescript"
 
 Response: `Tag` object.
 Errors: `404 NOT_FOUND` if tag doesn't exist.
+
+---
+
+### GET `/api/tags/search`
+Search tags by slug, label, or description (minimum 2 characters), ordered by post count descending.
+
+Query params:
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `q` | string | — | Search query (min 2 chars) |
+| `page` | int | 1 | Page number |
+| `limit` | int | 20 | Page size (max 100) |
+
+```bash
+curl -s "$BASE/api/tags/search?q=typescript&page=1&limit=20"
+```
+
+Response: `{ data: [Tag, …], meta: { total, page, limit, pages } }`
+Returns `{ data: [], meta: { total: 0, page, limit, pages: 0 } }` when `q` is missing or shorter than 2 chars.
 
 ---
 

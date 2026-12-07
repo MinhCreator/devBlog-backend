@@ -6,6 +6,7 @@ User profiles and follow relationships. Mounted at `/api/profiles` (`src/profile
 - **Follow/unfollow requires auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).
 - Users cannot follow themselves.
 - Rate tier: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for follow/unfollow.
+- Also supports profile search: `GET /api/profiles/search?q=...`
 
 ---
 
@@ -24,6 +25,25 @@ curl -s "$BASE/api/profiles/anasilva"
 
 Response: profile object (see schema below).
 Errors: `404 NOT_FOUND` if no user with that handle.
+
+---
+
+### GET `/api/profiles/search`
+Search active users by handle, name, first name, last name, or bio (minimum 2 characters), ordered by follower count descending.
+
+Query params:
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `q` | string | — | Search query (min 2 chars) |
+| `page` | int | 1 | Page number |
+| `limit` | int | 20 | Page size (max 100) |
+
+```bash
+curl -s "$BASE/api/profiles/search?q=alice&page=1&limit=20"
+```
+
+Response: `{ data: [Profile, …], meta: { total, page, limit, pages } }`
+Returns `{ data: [], meta: { total: 0, page, limit, pages: 0 } }` when `q` is missing or shorter than 2 chars.
 
 ---
 

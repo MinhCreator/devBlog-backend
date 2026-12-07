@@ -8,6 +8,7 @@ Community discussion threads — create threads, list/filter them, and post repl
 - Replies are ordered by createdAt ascending (up to 50 loaded per thread).
 - Rate tiers: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for POST.
 - Returns `{ data: [...], meta: { total, page, limit, pages } }` for listing.
+- Also supports full-text search: `GET /api/discussions/search?q=...`
 
 ---
 
@@ -44,6 +45,25 @@ curl -s "$BASE/api/discussions/<discussion-id>"
 
 Response: `Discussion` object with `replies` array (up to 50).
 Errors: `404 NOT_FOUND` if discussion doesn't exist.
+
+---
+
+### GET `/api/discussions/search`
+Search discussions by title or tag slug (minimum 2 characters), ordered by `updatedAt` descending.
+
+Query params:
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `q` | string | — | Search query (min 2 chars) |
+| `page` | int | 1 | Page number |
+| `limit` | int | 20 | Page size (max 100) |
+
+```bash
+curl -s "$BASE/api/discussions/search?q=opensource&page=1"
+```
+
+Response: `{ data: [Discussion, …], meta: { total, page, limit, pages } }`
+Returns `{ data: [], meta: { total: 0, page, limit, pages: 0 } }` when `q` is missing or shorter than 2 chars.
 
 ---
 

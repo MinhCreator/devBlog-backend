@@ -2,11 +2,12 @@
 
 JWT-based authentication for the Kernel Blog API — Express 5 + Prisma 7 + PostgreSQL.
 
-- **Access token**: short-lived JWT (default 15m), sent as `Authorization: Bearer <token>`.
-- **Refresh token**: opaque random string (default 7d), stored **hashed (SHA-256)** in the database, rotated on every refresh, revoked on logout.
+- **Access token**: short-lived JWT (default 15m), sent as `Authorization: Bearer <token>`. Issuer: `devblog-auth`.
+- **Refresh token**: opaque random string (default 7d), stored **hashed (SHA-256)** in the database, rotated on every refresh, revoked on logout. Delivered in an HttpOnly `refreshToken` cookie scoped to `/api/auth` (and returned in the response body).
 - **Password storage**: bcrypt hashes (`BCRYPT_ROUNDS`, default 10).
 - **Reuse detection**: presenting a revoked/expired refresh token revokes every active session for that user.
 - **Account lockout**: after `AUTH_MAX_FAILED_LOGINS` (default 5) failed logins, the account is locked for `AUTH_LOCK_MINUTES` (default 15).
+- **Self-registration**: disabled by default (`ALLOW_SELF_REGISTRATION=false`). When enabled, only `VIEWER` accounts can be created.
 
 ---
 
@@ -15,7 +16,6 @@ JWT-based authentication for the Kernel Blog API — Express 5 + Prisma 7 + Post
 Prerequisites: Node.js 20+ and bun. No local PostgreSQL install needed — `db:local` ships one (embedded, dev-only).
 
 ```bash
-cd backend
 cp .env.example .env
 node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" >> .env   # or paste a value into .env
 bun install
@@ -32,13 +32,13 @@ BASE=http://localhost:3000
 curl -s $BASE/health
 curl -s $BASE/ready
 
+# self-registration is disabled by default; enable ALLOW_SELF_REGISTRATION=true in .env to use this:
 curl -s -X POST $BASE/api/auth/register -H 'Content-Type: application/json' \
-  -d '{"email":"demo@kernel.test","password":"secret-pass-1","firstName":"Demo","name":"Demo User","handle":"demo"}'
+  -d '{"email":"demo@kernel.test","password":"secret-pass-1","firstName":"Demo","lastName":"User"}'
 
 LOGIN=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"demo@kernel.test","password":"secret-pass-1"}')
 ACCESS=$(node -pe "JSON.parse(process.argv[1]).accessToken" "$LOGIN")
-REFRESH=$(node -pe "JSON.parse(process.argv[1]).refreshToken" "$LOGIN")
 
 curl -s $BASE/api/auth/me -H "Authorization: Bearer $ACCESS"
 
@@ -60,7 +60,7 @@ Verify everything at once:
 bun test    # integration tests against an ephemeral Postgres
 ```
 
-Next: full setup reference → §1 · endpoints & payloads → §4 · errors → §5 · deployment → §8.
+Next: full setup reference → §1 · endpoints & payloads → §4 · errors → §5 · rate limiting → §6 · deployment → §7.
 
 ---
 
@@ -78,7 +78,7 @@ Next: full setup reference → §1 · endpoints & payloads → §4 · errors →
 | `JWT_REFRESH_TTL_DAYS` | no | `7` | Refresh token lifetime in days |
 | `BCRYPT_ROUNDS` | no | `10` | bcrypt cost factor |
 | `PORT` | no | `3000` | HTTP port |
-| `CORS_ORIGIN` | no | `http://localhost:3000` | Allowed origins, comma-separated for multiple |
+| `CORS_ORIGIN` | no | `http://localhost:3000` | Allowed origins, comma-separated for multiple (`.env.example` uses `http://localhost:5173` for the SPA) |
 | `PUBLIC_APP_URL` | no | `http://localhost:5173` | Browser origin for invite/reset links (local/demo only) |
 | `ALLOW_SELF_REGISTRATION` | no | `false` | Invite-only by default; set `true` only for local/demo |
 | `AUTHZ_MODE` | no | `enforce` | `enforce` denies missing permissions; `log` shadows |
@@ -126,7 +126,7 @@ Prisma schema: [`prisma/schema.prisma`](./../prisma/schema.prisma)
 | `failed_login_count` | int | default 0 |
 | `locked_until` | timestamptz nullable | |
 | `name` | varchar nullable | display name for blog profile |
-| `handle` | varchar unique nullable | blog handle / slug |
+| `handle` | varchar unique nullable | blog handle / slug (auto-generated from email on self-registration) |
 | `bio` | text nullable | short bio |
 | `location`, `website`, `github`, `twitter` | varchar nullable | profile/social links |
 | `avatar_url` | varchar nullable | profile picture URL |
@@ -168,7 +168,7 @@ POST /api/auth/logout { refreshToken } → revoked (idempotent, 204)
 POST /api/auth/logout-all (auth) → revokes all sessions → new tokenVersion
 ```
 
-**Access token payload** (HS256, `issuer: kernel-blog-auth`):
+**Access token payload** (HS256, `issuer: devblog-auth`):
 ```json
 { "role": "VIEWER", "email": "ana@kernel.test", "sub": "<user uuid>", "iat": 0, "exp": 0 }
 ```
@@ -179,7 +179,7 @@ POST /api/auth/logout-all (auth) → revokes all sessions → new tokenVersion
 
 ## 4. Endpoints
 
-Base URL examples use `http://localhost:3000`.
+Base URL examples use `http://localhost:3000`. All auth routes are also available under the versioned alias `/api/v1/auth/...`.
 
 ### GET `/health`
 ```bash
@@ -195,12 +195,14 @@ curl http://localhost:3000/ready
 Checks DB connectivity (`SELECT 1`).
 
 ### POST `/api/auth/register`
-Body: `email` (required, valid format), `password` (required, 8–128 chars), `firstName?`, `lastName?`, `name?`, `handle?`
+Body: `email` (required, valid format), `password` (required, 8–128 chars), `firstName?`, `lastName?`
+
 ```bash
 curl -X POST http://localhost:3000/api/auth/register \
   -H 'Content-Type: application/json' \
-  -d '{"email":"ana@kernel.test","password":"secret-pass-1","firstName":"Ana","lastName":"Silva","name":"Ana Silva","handle":"anasilva"}'
+  -d '{"email":"ana@kernel.test","password":"secret-pass-1","firstName":"Ana","lastName":"Silva"}'
 ```
+
 `201 Created`
 ```json
 {
@@ -209,8 +211,8 @@ curl -X POST http://localhost:3000/api/auth/register \
     "email": "ana@kernel.test",
     "firstName": "Ana",
     "lastName": "Silva",
-    "name": "Ana Silva",
-    "handle": "anasilva",
+    "name": null,
+    "handle": "ana",
     "role": "VIEWER",
     "isActive": true,
     "createdAt": "2026-10-06T15:54:14.286Z"
@@ -219,15 +221,17 @@ curl -X POST http://localhost:3000/api/auth/register \
   "refreshToken": "7q3Xk..."
 }
 ```
-Errors: `409 CONFLICT` (email or handle already registered), `400 VALIDATION_ERROR` (bad email/short password/invalid handle), `429 TOO_MANY_REQUESTS` (register tier).
+The `handle` is auto-generated from the email local part (uniqueified with a numeric suffix if needed). Errors: `409 CONFLICT` (email already registered), `400 VALIDATION_ERROR` (bad email/short password), `403 FORBIDDEN` when self-registration is disabled, `429 TOO_MANY_REQUESTS` (register tier).
 
 ### POST `/api/auth/login`
 Body: `email`, `password`
+
 ```bash
 curl -X POST http://localhost:3000/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"ana@kernel.test","password":"secret-pass-1"}'
 ```
+
 `200 OK` — same shape as register (user + token pair). Refresh token is also set as an HttpOnly cookie.
 Errors: `401 UNAUTHORIZED` with the generic message `Invalid email or password` (returned for unknown email, wrong password, inactive account, or locked account alike — no user enumeration). `429 TOO_MANY_REQUESTS` (auth tier).
 
@@ -235,29 +239,34 @@ Errors: `401 UNAUTHORIZED` with the generic message `Invalid email or password` 
 ```bash
 curl http://localhost:3000/api/auth/me -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
+
 `200 OK`
 ```json
-{ "user": { "id": "…", "email": "ana@kernel.test", "name": "Ana Silva", "handle": "anasilva", "role": "VIEWER", "isActive": true, "createdAt": "…" } }
+{ "user": { "id": "…", "email": "ana@kernel.test", "name": null, "handle": "ana", "role": "VIEWER", "isActive": true, "createdAt": "…" } }
 ```
 Errors: `401` for missing header, malformed header, invalid/expired token, inactive account, or locked account. `429 TOO_MANY_REQUESTS` (session tier).
 
 ### POST `/api/auth/refresh`
 Body: `refreshToken` (or HttpOnly refresh cookie)
+
 ```bash
 curl -X POST http://localhost:3000/api/auth/refresh \
   -H 'Content-Type: application/json' \
   -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
 ```
+
 `200 OK` — new access token **and** a new refresh token (rotation; the old refresh token is revoked in the same transaction).
 Errors: `400` missing field, `401` unknown/revoked/expired token. Revoked or expired tokens additionally revoke **all** active sessions of that user. `429 TOO_MANY_REQUESTS` (session tier).
 
 ### POST `/api/auth/logout`
 Body: `refreshToken` (or HttpOnly refresh cookie)
+
 ```bash
 curl -X POST http://localhost:3000/api/auth/logout \
   -H 'Content-Type: application/json' \
   -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
 ```
+
 `204 No Content` (idempotent — missing/invalid tokens still clear the cookie).
 
 ### POST `/api/auth/logout-all` (auth)
@@ -265,36 +274,18 @@ curl -X POST http://localhost:3000/api/auth/logout \
 curl -X POST http://localhost:3000/api/auth/logout-all \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
+
 Revokes all active sessions for the user, increments `token_version`, clears the cookie. Returns `{ status: "OK", tokenVersion }`.
-
-### POST `/api/auth/request-access`
-Body: `email`, `firstName?`, `lastName?`, `reason?`
-Creates/returns an `AccessRequest` with status `PENDING`. Always returns `202 { status: "PENDING" }` (no user enumeration).
-
-### POST `/api/auth/invites` (auth, `user:invite`)
-Body: `email`, `role?`
-Creates an invite. In non-production returns `inviteUrl` for local/demo use.
-
-### POST `/api/auth/accept-invite`
-Body: `token`, `password`, `firstName?`, `lastName?`, `name?`, `handle?`
-Accepts an invite, creates the user, returns a token pair.
-
-### GET `/api/auth/access-requests` (auth, `user:read`)
-Lists pending access requests.
-
-### POST `/api/auth/access-requests/:id/approve` (auth, `user:invite`)
-Approves an access request, creates the user, returns a token pair + invite URL.
-
-### POST `/api/auth/access-requests/:id/reject` (auth, `user:invite`)
-Rejects an access request.
 
 ### POST `/api/auth/forgot-password`
 Body: `email`
-Returns `202 { status: "ACCEPTED" }`. In non-production includes `resetUrl`.
+
+Returns `202 { status: "ACCEPTED" }`. In non-production includes `resetUrl`. Never leaks whether an account exists.
 
 ### POST `/api/auth/reset-password`
 Body: `token`, `password`
-Resets the password. Returns `200 { status: "OK" }`.
+
+Resets the password. Returns `200 { status: "OK" }`. Invalid/expired/used token → `400`.
 
 ---
 
@@ -304,11 +295,10 @@ All auth errors use `{ error: { code, message, details? } }`.
 
 | HTTP | `code` | Cause |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | bad email/password/handle field |
-| 401 | `UNAUTHORIZED` | missing/expired bearer token; invalid email or password; inactive account; locked account |
-| 403 | `FORBIDDEN` | missing permission (enforce mode) |
-| 409 | `CONFLICT` | email or handle already registered |
-| 422 | `UNPROCESSABLE_ENTITY` | — |
+| 400 | `VALIDATION_ERROR` | bad email/password field |
+| 401 | `UNAUTHORIZED` | missing/expired bearer token; invalid email or password; inactive account; locked account; revoked/expired refresh token |
+| 403 | `FORBIDDEN` | self-registration disabled; missing permission (enforce mode) |
+| 409 | `CONFLICT` | email already registered |
 | 429 | `TOO_MANY_REQUESTS` | rate tier exceeded |
 
 ---
@@ -322,3 +312,14 @@ All auth errors use `{ error: { code, message, details? } }`.
 | `sessionLimiter` | 15 min | 60 | POST /auth/refresh, GET /auth/me |
 
 Keys are NAT-safe: authenticated users are keyed by `user:<sub>`; anonymous brute-force surfaces by `ip:<ip>:<email>`. In `NODE_ENV=test` tiers are bypassed unless `RATE_LIMIT_TESTING=1`.
+
+---
+
+## 7. Deployment
+
+- `master` is the production branch. Create feature/test/bug-fix branches from `master` and merge back only after careful testing.
+- Production domain: `https://dev-blog-backend-topaz.vercel.app/`
+- `server.js` (Vercel/prod entry) calls `assertAuthConfig()` + `assertR2Config()` before listening; `index.js` (app entry) listens without config assertion.
+- `assertAuthConfig()` requires `DATABASE_URL` and `JWT_SECRET` (≥16 chars), valid `AUTHZ_MODE`, `RATE_LIMIT_STORE`, and `COOKIE_SAME_SITE` before the server starts.
+- `assertR2Config()` (dev entry only) requires R2 credentials.
+- Refresh-token cookie `COOKIE_SAME_SITE=none` requires `NODE_ENV=production` + HTTPS.

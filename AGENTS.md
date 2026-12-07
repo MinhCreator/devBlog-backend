@@ -153,7 +153,7 @@ Set `DATABASE_URL` (PostgreSQL, e.g. Supabase with pgbouncer: `?pgbouncer=true`)
 
 The backend is gitignored by the root repo (`/backend`); changes here are tracked in the backend's own git context. Do not conflate with the Next.js frontend build/deploy.
 
-## Related docs (backend/)
+## Related docs and visualizing doc (backend/)
 
 - `docs/architecture.md` — system architecture
 - `docs/auth.md` — auth flow
@@ -164,3 +164,9 @@ The backend is gitignored by the root repo (`/backend`); changes here are tracke
 - `docs/discussions.md` — discussions API
 - `docs/profiles.md` — profiles & follow API
 - `docs/adr/` — architecture decision records
+- `docs/api-flow-analyst.html` — api flow analyst
+- `docs/kernel-blog-api-visual.html` — Main kernel blog api visualized
+## Production (needed carefully testing new feature/fix/patched before push)
+- `master` branch is alive on production (must be carefull when merging other to master)
+- `https://dev-blog-backend-topaz.vercel.app/` this main domain of `dev-blog-backend`
+- `<new feature/test feature/patched>/bug fix` template for new branch creation to separated `master` branch and keep stable `master`

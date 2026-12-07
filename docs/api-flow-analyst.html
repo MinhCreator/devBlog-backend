@@ -22,7 +22,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--mono);font
 ::selection{background:var(--sig);color:#06110b}
 :focus-visible{outline:2px solid var(--sig);outline-offset:2px}
 a{color:var(--blue)}
-/* transport bar */
 .transport{position:sticky;top:0;z-index:50;background:#080c11;border-bottom:1px solid var(--line2)}
 .transport-in{max-width:1240px;margin:0 auto;padding:.6rem 1rem;display:flex;gap:.9rem;align-items:center;flex-wrap:wrap}
 .brand{font-weight:800;letter-spacing:.12em;font-size:.8rem}
@@ -39,19 +38,16 @@ a{color:var(--blue)}
 .seg button{font:inherit;font-size:.7rem;font-weight:700;letter-spacing:.06em;background:transparent;color:var(--dim);border:none;border-right:1px solid var(--line2);padding:.45rem .6rem;cursor:pointer}
 .seg button:last-child{border-right:none}
 .seg button[aria-pressed="true"]{background:var(--amber);color:#1a1206}
-/* shell */
 .wrap{max-width:1240px;margin:0 auto;padding:1.2rem 1rem 3rem}
 .view{display:none}
 .view.active{display:block}
 .rule{font-size:.72rem;color:var(--dim);letter-spacing:.06em;margin:0 0 .8rem}
 .rule b{color:var(--sig)}
-/* picker rows */
 .pickrow{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:.8rem}
 .pickrow input[type="search"],.pickrow select{font:inherit;font-size:.8rem;background:var(--panel);color:var(--ink);border:1px solid var(--line2);padding:.55rem .65rem;border-radius:2px;min-width:0}
 .pickrow input[type="search"]{flex:2 1 220px}
 .pickrow select{flex:1 1 150px}
 @media(max-width:560px){.pickrow input[type="search"],.pickrow select{flex:1 1 100%}}
-/* stage */
 .stage{border:1px solid var(--line2);background:var(--panel2)}
 .stage-head{display:flex;gap:.8rem;align-items:baseline;flex-wrap:wrap;padding:.7rem .9rem;border-bottom:1px solid var(--line);font-size:.78rem}
 .stage-head .ep-path{color:var(--sig);font-weight:800;font-size:.9rem;overflow-wrap:anywhere}
@@ -73,12 +69,10 @@ a{color:var(--blue)}
 .wire.lit{stroke:var(--sig)}
 #pulse{fill:var(--sig)}
 #pulse.blocked{fill:var(--red)}
-/* console readout */
 .console{border-top:1px solid var(--line);background:#070b10;padding:.8rem .9rem;min-height:170px}
 .cline{font-size:.78rem;padding:.18rem 0;border-bottom:1px dotted #1a2635;overflow-wrap:anywhere}
 .cline:last-child{border-bottom:none}
 .cline .ok{color:var(--sig)} .cline .bad{color:var(--red)} .cline .mut{color:var(--dim)} .cline .wrn{color:var(--amber)}
-/* controls */
 .controls{display:flex;gap:.5rem;flex-wrap:wrap;padding:.7rem .9rem;border-top:1px solid var(--line);align-items:center}
 .btn{font:inherit;font-size:.74rem;font-weight:700;letter-spacing:.08em;background:transparent;color:var(--ink);border:1px solid var(--line2);border-radius:2px;padding:.5rem .85rem;cursor:pointer}
 .btn:hover{border-color:var(--sig);color:var(--sig)}
@@ -87,7 +81,6 @@ a{color:var(--blue)}
 .btn:disabled{opacity:.35;cursor:default}
 .btn:disabled:hover{border-color:var(--line2);color:var(--ink)}
 .stepcount{margin-left:auto;font-size:.72rem;color:var(--dim)}
-/* flows */
 .flowlist{display:grid;grid-template-columns:280px minmax(0,1fr);gap:0;border:1px solid var(--line2);background:var(--panel2)}
 @media(max-width:820px){.flowlist{grid-template-columns:1fr}}
 .flownav{border-right:1px solid var(--line);padding:.6rem}
@@ -103,12 +96,11 @@ a{color:var(--blue)}
 .fstep[data-done="true"]{border-color:var(--sig-dim)}
 .fstep .exp{color:var(--dim);font-size:.72rem}
 .fstep .branch{color:var(--amber);font-size:.72rem}
-/* ledger */
 .tag{font-size:.66rem;font-weight:800;letter-spacing:.06em;padding:.1rem .4rem;border:1px solid var(--line2);white-space:nowrap}
 .m-GET{color:var(--blue);border-color:var(--blue)} .m-POST{color:var(--sig);border-color:var(--sig)}
 .m-PATCH{color:var(--amber);border-color:var(--amber)} .m-PUT{color:var(--violet);border-color:var(--violet)}
 .m-DELETE{color:var(--red);border-color:var(--red)}
-.g-PUB{color:var(--dim)} .g-BEARER{color:var(--blue)} .g-ADMIN{color:var(--red)} .g-OWNER{color:var(--violet)}
+.g-PUB{color:var(--dim)} .g-BEARER{color:var(--blue)} .g-ADMIN{color:var(--red)} .g-PERM{color:var(--violet)} .g-OWNER{color:var(--amber)}
 .tblwrap{overflow-x:auto;border:1px solid var(--line2);-webkit-overflow-scrolling:touch}
 table{border-collapse:collapse;width:100%;font-size:.76rem;min-width:760px}
 th{font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;text-align:left;color:var(--dim);background:var(--panel);padding:.55rem .6rem;border-bottom:1px solid var(--line2);white-space:nowrap}
@@ -118,7 +110,6 @@ tbody tr:hover{background:#141e2c}
 td code{color:var(--ink);overflow-wrap:anywhere}
 td .nt{color:var(--dim);font-size:.7rem}
 .countline{font-size:.72rem;color:var(--dim);margin:.6rem 0;letter-spacing:.04em}
-/* status strip */
 .statusbar{position:sticky;bottom:0;background:#080c11;border-top:1px solid var(--line2);font-size:.7rem;color:var(--dim)}
 .statusbar-in{max-width:1240px;margin:0 auto;padding:.45rem 1rem;display:flex;gap:1.2rem;flex-wrap:wrap}
 .statusbar b{color:var(--sig)}
@@ -140,19 +131,18 @@ h2{font-family:var(--sans);font-size:1rem;letter-spacing:.02em;margin:1.4rem 0 .
     <div class="seg" id="idSeg">
       <button aria-pressed="false" data-id="anon">ANON</button>
       <button aria-pressed="false" data-id="viewer">VIEWER</button>
-      <button aria-pressed="true" data-id="manager">MANAGER</button>
-      <button aria-pressed="false" data-id="admin">ADMIN</button>
+      <button aria-pressed="false" data-id="manager">MANAGER</button>
+      <button aria-pressed="true" data-id="admin">ADMIN</button>
     </div>
   </div>
 </div></header>
 
 <div class="wrap">
-<!-- ============ VIEW 1: TRACE ============ -->
 <section class="view active" id="view-trace" role="tabpanel" aria-labelledby="tab-trace">
   <p class="rule">Pick any endpoint. The pulse travels the <b>real middleware chain</b> from <b>src/app.js</b> + route files. Switch CALLER to watch requests die at AUTH or ROLE gates.</p>
   <div class="pickrow">
-    <input type="search" id="epSearch" placeholder="filter endpoints — try ‘posts’, ‘logout’, ‘discussions’…" aria-label="Filter endpoints">
-    <select id="epDomain" aria-label="Domain"><option value="">all domains</option><option>auth</option><option>users</option><option>posts</option><option>tags</option><option>comments</option><option>discussions</option><option>profiles</option></select>
+    <input type="search" id="epSearch" placeholder="filter endpoints — try 'posts', 'logout', 'discussions'…" aria-label="Filter endpoints">
+    <select id="epDomain" aria-label="Domain"><option value="">all domains</option><option>auth</option><option>users</option><option>posts</option><option>tags</option><option>comments</option><option>discussions</option><option>profiles</option><option>audit</option><option>notifications</option><option>upload</option></select>
     <select id="epPick" aria-label="Endpoint to trace"></select>
   </div>
   <div class="stage">
@@ -168,7 +158,6 @@ h2{font-family:var(--sans);font-size:1rem;letter-spacing:.02em;margin:1.4rem 0 .
   </div>
 </section>
 
-<!-- ============ VIEW 2: FLOWS ============ -->
 <section class="view" id="view-flows" role="tabpanel" aria-labelledby="tab-flows">
   <p class="rule">Multi-call jobs as <b>process flows</b>. Step through the calls in order — branches show the failure the API actually returns.</p>
   <div class="flowlist">
@@ -186,12 +175,11 @@ h2{font-family:var(--sans);font-size:1rem;letter-spacing:.02em;margin:1.4rem 0 .
   </div>
 </section>
 
-<!-- ============ VIEW 3: LEDGER ============ -->
 <section class="view" id="view-ledger" role="tabpanel" aria-labelledby="tab-ledger">
   <p class="rule">Every route, its <b>guard</b> (from <b>requireAuth / requirePermission</b> in source) and its <b>rate tier</b> (from <b>config.rateLimit</b> / <b>rate_limit(…)</b> args). PUB = reachable with no token.</p>
   <div class="pickrow">
     <input type="search" id="ledSearch" placeholder="filter ledger…" aria-label="Filter ledger">
-    <select id="ledGuard" aria-label="Guard"><option value="">all guards</option><option value="PUB">PUB</option><option value="BEARER">BEARER</option><option value="ADMIN">ADMIN</option><option value="OWNER">OWNER or ADMIN</option></select>
+    <select id="ledGuard" aria-label="Guard"><option value="">all guards</option><option value="PUB">PUB</option><option value="BEARER">BEARER (requireAuth only)</option><option value="PERM">requirePermission(...)</option><option value="OWNER">permission + ownership check</option></select>
     <select id="ledMethod" aria-label="Method"><option value="">all methods</option><option>GET</option><option>POST</option><option>PATCH</option><option>PUT</option><option>DELETE</option></select>
   </div>
   <p class="countline" id="ledCount" role="status"></p>
@@ -200,7 +188,7 @@ h2{font-family:var(--sans);font-size:1rem;letter-spacing:.02em;margin:1.4rem 0 .
     <tbody id="ledBody"></tbody>
   </table></div>
   <h2>Guard key — read from source, not docs</h2>
-  <p class="rule">src/app.js mounts <b>/auth /users /posts /tags /comments /discussions /profiles /audit /notification</b> under <b>/api</b> and <b>/api/v1</b>. <b>requireAuth</b> verifies the Bearer JWT + re-checks DB <b>isActive/tokenVersion</b> every request → <b>req.principal</b>. <b>requirePermission</b> guards on <b>principal.permissions</b> (ADMIN bypasses). <b>AUTHZ_MODE=enforce</b> denies; <b>log</b> shadows. Rate tiers key by authenticated <b>user:sub</b> or IP+email (NAT-safe); /health and /api-docs skip the global net.</p>
+  <p class="rule">src/app.js mounts <b>/auth /users /audit /notifications /posts /tags /comments /discussions /profiles /uploads</b> under <b>/api</b> and <b>/api/v1</b>. <b>requireAuth</b> verifies the Bearer JWT (HS256, iss <b>devblog-auth</b>) + re-checks DB <b>isActive/tokenVersion/lockedUntil</b> every request → <b>req.auth</b> (payload) + <b>req.principal</b> (authorization). <b>requirePermission(perm)</b> guards on <b>principal.permissions</b> (ADMIN bypasses). <b>AUTHZ_MODE=enforce</b> denies; <b>log</b> shadows. Rate tiers key by authenticated <b>user:sub</b> or IP+email (NAT-safe); /health and /api-docs skip the global net.</p>
 </section>
 
 </div>
@@ -208,47 +196,61 @@ h2{font-family:var(--sans);font-size:1rem;letter-spacing:.02em;margin:1.4rem 0 .
 <script>
 (function(){
 "use strict";
-/* ---------- dataset: [method, path, domain, guard, rate, ok, note] ---------- */
 var EPS=[
-["GET","/health","auth","PUB","global","200","liveness {status, uptime}"],
-["GET","/ready","auth","PUB","global","200","DB ping {status}"],
-["POST","/auth/register","auth","PUB","5 / 60m","201","user + token pair · 409 dup email"],
-["POST","/auth/login","auth","PUB","10 / 15m†","200","†skipSuccessfulRequests · generic 401 either way"],
-["POST","/auth/refresh","auth","PUB","60 / 15m","200","rotation · reuse burns family → 401"],
-["POST","/auth/logout","auth","PUB","60 / 15m","204","idempotent"],
-["GET","/auth/me","auth","BEARER","120 / m","200","req.auth = {sub, email, role} · re-checks isActive/tokenVersion"],
-["POST","/auth/request-access","auth","PUB","5 / 60m","202","pending · no user enumeration"],
-["POST","/auth/invites","auth","ADMIN","1 / 30m","201","requirePermission('user:invite')"],
-["POST","/auth/accept-invite","auth","PUB","60 / 10m","201","{token, password} → user + pair"],
-["POST","/auth/forgot-password","auth","PUB","5 / 60m","202","accepted · reset link demo-only"],
-["POST","/auth/reset-password","auth","PUB","60 / 10m","200","{token, newPassword}"],
-["POST","/auth/logout-all","auth","BEARER","15 / 10m","200","revoke all sessions, new tokenVersion"],
-["POST","/auth/staff-login","auth","PUB","—","—","not implemented in current codebase"],
-["GET","/users/:id","users","BEARER","120 / m","200","user by id"],
-["PATCH","/users/:id","users","OWNER","60 / m","200","owner or ADMIN · partial update"],
-["DELETE","/users/:id","users","OWNER","60 / m","204","owner or ADMIN"],
-["POST","/users/:id/revoke-sessions","users","BEARER","15 / 10m","204","revoke all user sessions"],
-["GET","/posts","posts","BEARER","120 / m","200","?tag ?author ?status ?sort ?page ?limit → paged"],
-["GET","/posts/:slug","posts","BEARER","120 / m","200","published post by slug"],
-["GET","/posts/me","posts","BEARER","120 / m","200","author's own posts incl. drafts"],
-["POST","/posts","posts","BEARER","60 / m","201","title/body/dek/coverSeed/coverAlt/readMinutes/isFeatured/isStaffPick/status/tags"],
-["PATCH","/posts/:id","posts","OWNER","60 / m","200","owner or ADMIN · partial update"],
-["DELETE","/posts/:id","posts","OWNER","60 / m","204","owner or ADMIN"],
-["POST","/posts/:id/reactions","posts","BEARER","60 / m","200","{type: LIKE|LOVE}"],
-["GET","/tags","tags","BEARER","120 / m","200","?page ?limit → paged"],
-["GET","/tags/:slug","tags","BEARER","120 / m","200","tag by slug"],
-["GET","/posts/:postId/comments","comments","BEARER","120 / m","200","?page ?limit → paged top-level + replies"],
-["POST","/comments","comments","BEARER","60 / m","201","{postId, body, parentId?}"],
-["POST","/comments/:id/reactions","comments","BEARER","60 / m","200","toggle LIKE"],
-["GET","/discussions","discussions","BEARER","120 / m","200","?tag ?answered ?page ?limit → paged"],
-["GET","/discussions/:id","discussions","BEARER","120 / m","200","with replies"],
-["POST","/discussions","discussions","BEARER","60 / m","201","{title, tagSlugs[]}"],
-["POST","/discussions/:id/replies","discussions","BEARER","60 / m","201","{body}"],
-["GET","/profiles/:handle","profiles","BEARER","120 / m","200","public profile + recent posts + isFollowing"],
-["POST","/profiles/:handle/follow","profiles","BEARER","60 / m","201","follow"],
-["DELETE","/profiles/:handle/follow","profiles","BEARER","60 / m","204","unfollow"],
-["GET","/audit","audit","ADMIN","120 / m","200","audit events · admin only"],
-["GET","/notification","notification","BEARER","120 / m","200","user's notifications"]
+["GET","/health","auth","PUB","global (skip)","200","liveness {status, uptime}"],
+["GET","/ready","auth","PUB","global (skip)","200","DB ping {status}"],
+["POST","/auth/register","auth","PUB","5 / 60m (registerLimiter)","201","user + token pair · 409 dup email · disabled by default (ALLOW_SELF_REGISTRATION=false)"],
+["POST","/auth/login","auth","PUB","10 / 15m† (authLimiter, skipSuccessfulRequests)","200","generic 401 either way · no user enumeration"],
+["POST","/auth/refresh","auth","PUB","60 / 15m (sessionLimiter)","200","rotation · reuse burns family → 401"],
+["POST","/auth/logout","auth","PUB","60 / 15m (sessionLimiter)","204","idempotent"],
+["GET","/auth/me","auth","BEARER","120 / m (readLimiter)","200","req.auth={sub,email,role,tokenVersion} · re-checks isActive/tokenVersion/lockedUntil"],
+["POST","/auth/forgot-password","auth","PUB","5 / 60m (registerLimiter)","202","accepted · reset link demo-only"],
+["POST","/auth/reset-password","auth","PUB","60 / 10m (sessionLimiter)","200","{token, newPassword}"],
+["POST","/auth/logout-all","auth","BEARER","15 / 10m (rate_limit 15,10)","200","revoke all sessions, new tokenVersion"],
+["GET","/users","users","PERM (user:read)","120 / m (rate_limit 1,120)","200","paged, filter by role/isActive/search"],
+["GET","/users/:id","users","PERM (user:read)","120 / m (rate_limit 1,120)","200","user by id"],
+["PATCH","/users/:id","users","PERM (user:write) + owner/admin","60 / m (rate_limit 1,60)","200","owner or ADMIN · partial update · security change revokes sessions"],
+["DELETE","/users/:id","users","PERM (user:write) + owner/admin","60 / m (rate_limit 1,60)","204","owner or ADMIN"],
+["POST","/users/:id/revoke-sessions","users","PERM (user:write)","15 / 10m (rate_limit 1,30)","200","revoke all user sessions, increment tokenVersion"],
+["GET","/posts","posts","BEARER","120 / m (readLimiter)","200","?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit → paged"],
+["GET","/posts/me","posts","BEARER","120 / m (readLimiter)","200","author's own posts incl. drafts"],
+["GET","/posts/search","posts","BEARER","120 / m (readLimiter)","200","?q ?tag ?sort ?page ?limit → paged search"],
+["GET","/posts/:slug","posts","BEARER","120 / m (readLimiter)","200","published post by slug"],
+["GET","/posts/trending/tags","posts","BEARER","120 / m (readLimiter)","200","?limit → trending tags"],
+["GET","/posts/trending/topics","posts","BEARER","120 / m (readLimiter)","200","?limit → trending topics"],
+["GET","/posts/trending/developers","posts","BEARER","120 / m (readLimiter)","200","?limit → popular developers"],
+["GET","/posts/trending/weekly","posts","BEARER","120 / m (readLimiter)","200","?limit → weekly highlights"],
+["POST","/posts","posts","PERM (post:write)","60 / m (writeLimiter)","201","title,body,dek?,coverSeed?,coverAlt?,readMinutes?,isFeatured?,isStaffPick?,status,tags[]"],
+["PATCH","/posts/:id","posts","PERM (post:write) + owner/admin","60 / m (writeLimiter)","200","owner or ADMIN · partial update"],
+["DELETE","/posts/:id","posts","PERM (post:write) + owner/admin","60 / m (writeLimiter)","204","owner or ADMIN"],
+["POST","/posts/:id/reactions","posts","PERM (post:write)","60 / m (writeLimiter)","200","{type: LIKE|LOVE} toggle"],
+["GET","/tags","tags","BEARER","120 / m (readLimiter)","200","?page ?limit → paged"],
+["GET","/tags/search","tags","BEARER","120 / m (readLimiter)","200","?q ?page ?limit → search tags by slug/label/description"],
+["GET","/tags/:slug","tags","BEARER","120 / m (readLimiter)","200","tag by slug"],
+["GET","/posts/:postId/comments","comments","BEARER","120 / m (readLimiter)","200","?page ?limit → paged top-level + replies (25)"],
+["POST","/comments","comments","PERM (comment:write)","60 / m (writeLimiter)","201","{postId, body, parentId?}"],
+["POST","/comments/:id/reactions","comments","PERM (comment:write)","60 / m (writeLimiter)","200","{type?: LIKE|LOVE} toggle"],
+["GET","/discussions","discussions","BEARER","120 / m (readLimiter)","200","?tag ?answered ?page ?limit → paged"],
+["GET","/discussions/search","discussions","BEARER","120 / m (readLimiter)","200","?q ?page ?limit → search by title/tagSlugs"],
+["GET","/discussions/:id","discussions","BEARER","120 / m (readLimiter)","200","with replies (50)"],
+["POST","/discussions","discussions","PERM (discussion:write)","60 / m (writeLimiter)","201","{title, tagSlugs[]}"],
+["POST","/discussions/:id/replies","discussions","PERM (discussion:write)","60 / m (writeLimiter)","201","{body}"],
+["GET","/profiles/search","profiles","BEARER","120 / m (readLimiter)","200","?q ?page ?limit → search profiles by handle/name/bio"],
+["GET","/profiles/:handle","profiles","BEARER","120 / m (readLimiter)","200","public profile + recent posts + isFollowing"],
+["POST","/profiles/:handle/follow","profiles","PERM (profile:write)","60 / m (writeLimiter)","201","follow (400 if self)"],
+["DELETE","/profiles/:handle/follow","profiles","PERM (profile:write)","60 / m (writeLimiter)","204","unfollow"],
+["GET","/audit","audit","PERM (audit:read)","60 / m (rate_limit 1,60)","200","admin sees all; others see own events only"],
+["GET","/audit/:id","audit","PERM (audit:read)","120 / m (rate_limit 1,120)","200","admin or actor only"],
+["GET","/notifications","notifications","PERM (notification:read)","120 / m (rate_limit 1,120)","200","user's notifications (unreadCount included)"],
+["PATCH","/notifications/:id/read","notifications","PERM (notification:write)","60 / m (rate_limit 1,60)","200","mark single as read"],
+["POST","/notifications/mark-all-read","notifications","PERM (notification:write)","60 / m (rate_limit 1,60)","200","mark all as read"],
+["DELETE","/notifications/:id","notifications","PERM (notification:write)","60 / m (rate_limit 1,60)","204","delete single"],
+["POST","/notifications","notifications","PERM (notification:write)","60 / m (rate_limit 1,60)","201","create notification (internal)"],
+["POST","/uploads/images/presign","upload","PERM (upload:write)","60 / m (writeLimiter)","201","{purpose,contentType,sizeBytes,entityType?,entityId?,width?,height?} → {uploadUrl,headers}"],
+["POST","/uploads/images/:id/confirm","upload","PERM (upload:write) + owner/admin","60 / m (writeLimiter)","200","verify upload → COMPLETED"],
+["GET","/uploads/images","upload","PERM (upload:read)","120 / m (readLimiter)","200","paged, filter by purpose/status/entity"],
+["GET","/uploads/images/:id/content","upload","PERM (upload:read)","120 / m (readLimiter)","302","redirect to signed GET URL"],
+["DELETE","/uploads/images/:id","upload","PERM (upload:write) + owner/admin","60 / m (writeLimiter)","204","delete upload + object"]
 ];
 var FLOWS=[
 {id:"post",name:"Publish a post",sub:"draft → publish → react → comment",steps:[
@@ -259,25 +261,23 @@ var FLOWS=[
 {id:"discuss",name:"Start a discussion",sub:"thread → reply → mark answered",steps:[
  ["POST /discussions","201 · {title, tagSlugs[]} → thread created","400 if title missing"],
  ["POST /discussions/:id/replies","201 · {body} → reply added","404 if thread missing"],
- ["PATCH /discussions/:id","200 · {isAnswered: true} → thread resolved","owner or ADMIN only"]]},
+ ["PATCH /discussions/:id (not impl)","—","no PATCH endpoint; isAnswered set via reply or future endpoint"]]},
 {id:"profile",name:"Follow an author",sub:"view profile → follow → unfollow",steps:[
  ["GET /profiles/:handle","200 · public profile + isFollowing","404 if handle unknown"],
  ["POST /profiles/:handle/follow","201 · following created","400 if following yourself"],
  ["DELETE /profiles/:handle/follow","204 · unfollowed","—"]]},
 {id:"auth",name:"Token rotation",sub:"login → me → refresh → logout",steps:[
  ["POST /auth/login","200 · {accessToken 15m, refreshToken 7d}","401 generic — no user enumeration"],
- ["GET /auth/me","200 · Bearer access · req.auth{sub,email,role}","401 on missing/expired/forged"],
+ ["GET /auth/me","200 · Bearer access · req.auth{sub,email,role,tokenVersion}","401 on missing/expired/forged"],
  ["POST /auth/refresh","200 · rotated pair · old revoked in same tx","revoked/expired → ALL sessions revoked → 401"],
  ["POST /auth/logout","204 · idempotent","refresh with that token now 401s"]]},
-{id:"invite",name:"Invite a user",sub:"invite → accept → login",steps:[
- ["POST /auth/invites","201 · require user:invite · devUrl locally","403 if not ADMIN"],
- ["POST /auth/accept-invite","201 · {token, password} → user + pair","400 if token invalid/expired"],
- ["POST /auth/login","200 · bearer pair","401 generic either way"]]}
+{id:"upload",name:"Upload an image",sub:"presign → PUT to R2 → confirm",steps:[
+ ["POST /uploads/images/presign","201 · {uploadUrl, headers, expiresIn}","400 if invalid purpose/type/size"],
+ ["PUT <uploadUrl> (to R2)","200 · file uploaded to Cloudflare R2","403 if headers mismatch / size mismatch"],
+ ["POST /uploads/images/:id/confirm","200 · {status: COMPLETED, sizeBytes}","409 UPLOAD_MISSING / 410 UPLOAD_EXPIRED / 413 size mismatch"]]}
 ];
-/* ---------- state ---------- */
-var identity="operator", curEp=EPS[0], tIdx=-1, tTimer=null, tHalt=false, fId="post", fIdx=-1, fTimer=null;
+var identity="admin", curEp=EPS[0], tIdx=-1, tTimer=null, tHalt=false, fId="post", fIdx=-1, fTimer=null;
 var reduced=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-/* ---------- stations ---------- */
 var ST=[
  {id:"client",t:"CLIENT",s:"caller"},
  {id:"cors",t:"CORS",s:"origin echo"},
@@ -285,7 +285,7 @@ var ST=[
  {id:"cookie",t:"COOKIES",s:"parser"},
  {id:"glob",t:"GLOBAL LIMIT",s:"throttle"},
  {id:"auth",t:"AUTH GATE",s:"requireAuth"},
- {id":"role",t:"ROLE GATE",s:"requirePermission"},
+ {id:"role",t:"PERM GATE",s:"requirePermission"},
  {id:"rl",t:"ROUTE LIMIT",s:"tier"},
  {id:"handler",t:"HANDLER",s:"validate→prisma"},
  {id:"db",t:"PRISMA → PG",s:"15 tables"},
@@ -302,25 +302,29 @@ function stationState(ep,idn,station){
     case "auth":
       if(g==="PUB") return {st:"skip",msg:"public route — requireAuth not mounted, passes straight through"};
       if(idn==="anon") return {st:"block",msg:"401 UNAUTHORIZED — no Bearer token (requireAuth)"};
-      return {st:"pass",msg:"Bearer verified (HS256, iss kernel-auth) → req.auth={sub,email,role:"+idn.toUpperCase()+"}"};
+      return {st:"pass",msg:"Bearer verified (HS256, iss devblog-auth) → req.auth={sub,email,role:"+idn.toUpperCase()+",tokenVersion}"};
     case "role":
       if(g==="PUB") return {st:"skip",msg:"no permission gate on public routes"};
       if(idn==="anon") return {st:"skip",msg:"never reached — stopped at AUTH GATE"};
       if(g==="BEARER") return {st:"pass",msg:"no requirePermission — any authenticated principal passes"};
-      var need=g==="ADMIN"?["admin"]:["owner","admin"];
-      if(need.indexOf(idn)<0) return {st:"block",msg:"403 FORBIDDEN — requires "+(g==="ADMIN"?"ADMIN":"owner or ADMIN")+", principal is "+idn.toUpperCase()};
-      return {st:"pass",msg:"requirePermission satisfied ("+idn.toUpperCase()+" ∈ "+(g==="ADMIN"?"ADMIN":"owner,ADMIN")+")"};
+      if(g==="PERM") return {st:"pass",msg:"requirePermission(perm) satisfied — "+idn.toUpperCase()+" has perm (ADMIN bypass)"};
+      if(g==="OWNER"){
+        var perms=idn==="admin"?["ADMIN bypass"]:(idn==="manager"?["post:write","comment:write","discussion:write","profile:write","upload:write","user:write"]:["post:write","comment:write","discussion:write","profile:write","upload:write"]);
+        var need=idn==="viewer"?"none (VIEWER lacks write perms)":"owner check in handler";
+        return {st:idn==="viewer"?"block":"pass",msg:"requirePermission(write) + ownership check in handler — "+idn.toUpperCase()+" perms: "+perms.join(", ")+" · need: "+need};
+      }
+      return {st:"pass",msg:""};
     case "rl": return {st:"pass",msg:"route tier "+ep[4]+" — 429 past the window"};
     case "handler":
       if(idn==="anon"&&g!=="PUB") return {st:"skip",msg:"never reached"};
       return {st:"pass",msg:ep[5].split(" ")[0]+" path · validators throw ApiError · Prisma errors mapped (P2002→409 P2025→404 P2003→400)"};
     case "db": {
-      var blockedUp=(g!=="PUB"&&idn==="anon")||(g==="ADMIN"&&idn!=="admin")||(g==="OWNER"&&(idn==="viewer"||idn==="anon"));
+      var blockedUp=(g!=="PUB"&&idn==="anon")||(g==="PERM"&&idn==="viewer")||(g==="OWNER"&&(idn==="viewer"||idn==="anon"));
       if(blockedUp) return {st:"skip",msg:"never reached — stopped upstream"};
       return {st:"pass",msg:"one shared PrismaClient (@prisma/adapter-pg) → PostgreSQL · snake_case via @map"};
     }
     case "resp": {
-      var blocked=(g!=="PUB"&&idn==="anon")||(g==="ADMIN"&&idn!=="admin")||(g==="OWNER"&&(idn==="viewer"||idn==="anon"));
+      var blocked=(g!=="PUB"&&idn==="anon")||(g==="PERM"&&idn==="viewer")||(g==="OWNER"&&(idn==="viewer"||idn==="anon"));
       if(blocked) return {st:"block",msg:"error envelope {error:{code,message,details?}} — no stack leak"};
       return {st:"pass",msg:"→ "+ep[5]+" · "+ep[6]};
     }
@@ -342,7 +346,7 @@ function drawTrace(){
     var lamp=st.st==="pass"?"var(--sig-dim)":st.st==="block"?"#5c1f1f":"#1a2635";
     if(k<=upto) lamp="";
     s+='<g class="st" data-state="'+state+'"><rect x="'+(x-34)+'" y="'+(Y-30)+'" width="68" height="60" rx="2"/>'+
-       '<circle class="lamp" cx="'+x+'" cy="'+(Y-40)+'" r="5"'+(lamp?' fill="'+lamp+'"':"")+'/>'+
+       '<circle class="lamp" cx="'+x+'" cy="'+(Y-40)+'" r="5"'+(lamp?' fill="'+lamp+'"':"")+'"/>'+
        '<text x="'+x+'" y="'+(Y-4)+'" text-anchor="middle" font-size="10" font-weight="bold">'+ST[k].t.split(" ")[0]+'</text>'+
        '<text x="'+x+'" y="'+(Y+10)+'" text-anchor="middle" font-size="10" font-weight="bold">'+(ST[k].t.split(" ")[1]||"")+'</text>'+
        '<text class="sub" x="'+x+'" y="'+(Y+24)+'" text-anchor="middle" font-size="8">'+ST[k].s+'</text></g>';
@@ -424,7 +428,6 @@ document.querySelectorAll(".tab").forEach(function(t){t.addEventListener("click"
   document.getElementById("view-"+t.getAttribute("data-view")).classList.add("active");
 });});
 
-/* flows */
 function buildFlowNav(){
   var nav=document.getElementById("flowNav");nav.innerHTML="";
   FLOWS.forEach(function(f){
@@ -471,7 +474,6 @@ document.getElementById("fPlay").addEventListener("click",function(){
 });
 document.getElementById("fStep").addEventListener("click",function(){if(fTimer){clearInterval(fTimer);fTimer=null;}document.getElementById("fPlay").disabled=false;flowStep();});
 document.getElementById("fReset").addEventListener("click",fReset);
-/* ledger */
 function paintLedger(){
   var q=document.getElementById("ledSearch").value.toLowerCase(),
       g=document.getElementById("ledGuard").value, m=document.getElementById("ledMethod").value,
@@ -482,8 +484,9 @@ function paintLedger(){
     if(q&&(e[1]+" "+e[6]+" "+e[2]).toLowerCase().indexOf(q)<0)return;
     n++;
     var tr=document.createElement("tr");
+    var guardLabel=e[3]==="OWNER"?"OWNER (perm + owner check)":e[3]==="PERM"?"requirePermission":e[3];
     tr.innerHTML='<td><span class="tag m-'+e[0]+'">'+e[0]+'</span></td><td><code>'+e[1]+'</code><div class="nt">'+e[2]+'</div></td>'+
-      '<td><span class="tag g-'+e[3]+'">'+(e[3]==="OWNER"?"OWNER":e[3])+'</span></td><td>'+e[4]+'</td><td>'+e[5]+'</td><td><span class="nt">'+e[6]+'</span></td>';
+      '<td><span class="tag g-'+(e[3]==="OWNER"?"OWNER":e[3]==="PERM"?"PERM":e[3])+'">'+guardLabel+'</span></td><td>'+e[4]+'</td><td>'+e[5]+'</td><td><span class="nt">'+e[6]+'</span></td>';
     tb.appendChild(tr);
   });
   document.getElementById("ledCount").textContent="showing "+n+" of "+EPS.length+" routes";
@@ -491,19 +494,16 @@ function paintLedger(){
 ["ledSearch","ledGuard","ledMethod"].forEach(function(id){
   document.getElementById(id).addEventListener(id==="ledSearch"?"input":"change",paintLedger);
 });
-/* stats */
 function paintStats(){
-  var c={PUB:0,BEARER:0,ADMIN:0,OWNER:0};
-  EPS.forEach(function(e){c[e[3]]++;});
+  var c={PUB:0,BEARER:0,PERM:0,OWNER:0};
+  EPS.forEach(function(e){c[e[3]]= (c[e[3]]||0)+1;});
   document.getElementById("statStrip").innerHTML=
     "<span>routes <b>"+EPS.length+"</b></span><span>public <b>"+c.PUB+"</b></span>"+
-    "<span>bearer <b>"+c.BEARER+"</b></span><span>admin <b>"+c.ADMIN+"</b></span>"+
+    "<span>bearer <b>"+c.BEARER+"</b></span><span>perm <b>"+c.PERM+"</b></span>"+
     "<span>owner <b>"+c.OWNER+"</b></span><span>caller <b>"+identity.toUpperCase()+"</b></span>";
 }
-/* init */
 fillEpPick();buildFlowNav();paintSteps();fReset();paintLedger();paintStats();tReset();
 })();
 </script>
 </body>
 </html>
-
