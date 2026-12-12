@@ -93,7 +93,7 @@ Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 | `id` | string | UUID |
 | `name` | string\|null | Display name |
 | `handle` | string\|null | Blog handle |
-| `role` | string | `ADMIN`\|`MANAGER`\|`VIEWER` |
+| `role` | string | `ADMIN`\|`MANAGER`\|`VIEWER` \|`AUTHOR` |
 | `bio` | string\|null | Short bio |
 | `location` | string\|null | |
 | `links` | object | `{ github, website, twitter }` |

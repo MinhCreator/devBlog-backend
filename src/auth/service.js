@@ -157,7 +157,7 @@ export async function register(input, meta = {}) {
         passwordHash,
         firstName: input.firstName,
         lastName: input.lastName,
-        role: "VIEWER",
+        role: "AUTHOR",
         handle, // ← ADD THIS
       },
     });

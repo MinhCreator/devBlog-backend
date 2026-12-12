@@ -19,7 +19,7 @@ export async function createUser(
   {
     email = uniqueEmail("user"),
     password = PASSWORD,
-    role = "VIEWER",
+    role = "AUTHOR",
     firstName = null,
     lastName = null,
     isActive = true,

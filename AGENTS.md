@@ -70,7 +70,7 @@ backend/
 - Pagination / validation helpers live in `src/upload/common.js`: `parsePagination`, `pagedResponse`, `assertUuid`, `optionalUuid`, `requireString`, `optionalString`, `requireEnum`, `toPrismaError`.
 - Rate limiting: named tiers (`registerLimiter`, `authLimiter`, `sessionLimiter`, `readLimiter`, `writeLimiter`, `txnWriteLimiter`, `heavyLimiter`, `globalLimiter`, plus `limiter` alias); keyed by authenticated `user:<sub>` or IP+email; draft-8 headers; Postgres store by default, memory in tests.
 - UUID primary keys (`@db.Uuid`), `createdAt`/`updatedAt` `@updatedAt`, soft patterns via `isActive`.
-- Security roles: `ADMIN`, `MANAGER`, `VIEWER` (no OFFICE/OPERATOR in the schema).
+- Security roles: `ADMIN`, `MANAGER`, `VIEWER`, `AUTHOR` (no OFFICE/OPERATOR in the schema).
 
 ## Commands (run with `bun` from `backend/`)
 

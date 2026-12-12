@@ -14,6 +14,7 @@ enum UserRole {
   ADMIN
   MANAGER
   VIEWER
+  AUTHOR
 
   @@map("Role")
 }
@@ -59,7 +60,7 @@ model User {
   passwordHash     String    @map("password_hash")
   firstName        String?   @map("first_name")
   lastName         String?   @map("last_name")
-  role             UserRole  @default(VIEWER)
+  role             UserRole  @default(AUTHOR)
   isActive         Boolean   @default(true) @map("is_active")
   tokenVersion     Int       @default(0) @map("token_version")
   lastLoginAt      DateTime? @map("last_login_at") @db.Timestamptz
