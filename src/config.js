@@ -42,7 +42,7 @@ export const config = {
   /** Browser origin used to build invite/reset links in local environments. */
   publicAppUrl: process.env.PUBLIC_APP_URL || "http://localhost:5173",
   corsOrigins: listEnv("CORS_ORIGIN", ["http://localhost:3000"]),
-
+  imageDns: process.env.IMAGE_URL || "",
   // ── cookie ───────────────────────────────────────────────────────
   cookieSameSite: (
     process.env.COOKIE_SAME_SITE || DEFAULT_COOKIE_SAME_SITE

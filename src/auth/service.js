@@ -24,7 +24,9 @@ async function generateUniqueHandle(tx, email, firstName, lastName) {
   // Start with email local part or name
   let base = email.split("@")[0].toLowerCase();
   if ((!base || base.length < 2) && (firstName || lastName)) {
-    base = `${firstName ?? ""}${lastName ?? ""}`.toLowerCase().replace(/[^a-z0-9]/g, "");
+    base = `${firstName ?? ""}${lastName ?? ""}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
   }
   // Sanitize: only alphanumeric, underscore, hyphen; max 30 chars
   base = base.replace(/[^a-z0-9_-]/g, "").slice(0, 30);
@@ -59,8 +61,8 @@ function publicUser(user) {
     website: user.website,
     github: user.github,
     twitter: user.twitter,
-    avatarUrl: user.avatarUrl,
-    coverUrl: user.coverUrl,
+    avatarUrl: `${config.imageDns}${ user.avatarUrl }`,
+    coverUrl: `${config.imageDns}${ user.coveUrl }`,
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
   };
@@ -128,8 +130,11 @@ export async function register(input, meta = {}) {
       "Self-registration is disabled. Ask an administrator for an invite.",
     );
   }
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existing) throw ApiError.conflict("An account with this email already exists");
+  const existing = await prisma.user.findUnique({
+    where: { email: input.email },
+  });
+  if (existing)
+    throw ApiError.conflict("An account with this email already exists");
 
   const passwordHash = await bcrypt.hash(input.password, config.bcryptRounds);
   // return prisma.$transaction(async (tx) => {
@@ -196,16 +201,20 @@ export async function refresh(rawToken) {
 
   if (!record) throw ApiError.unauthorized("Invalid refresh token");
 
-  const reuse = Boolean(record.revokedAt) || record.expiresAt.getTime() < Date.now();
+  const reuse =
+    Boolean(record.revokedAt) || record.expiresAt.getTime() < Date.now();
   if (reuse) {
     await prisma.refreshToken.updateMany({
       where: { userId: record.userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
-    throw ApiError.unauthorized("Refresh token reuse detected, all sessions revoked");
+    throw ApiError.unauthorized(
+      "Refresh token reuse detected, all sessions revoked",
+    );
   }
 
-  if (!record.user.isActive) throw ApiError.unauthorized("Account is no longer active");
+  if (!record.user.isActive)
+    throw ApiError.unauthorized("Account is no longer active");
   if ((record.tokenVersion ?? 0) !== record.user.tokenVersion) {
     await prisma.refreshToken.updateMany({
       where: { userId: record.userId, revokedAt: null },
@@ -249,7 +258,8 @@ export async function currentSession(userId) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
   });
-  if (!user || !user.isActive) throw ApiError.unauthorized("Account no longer active");
+  if (!user || !user.isActive)
+    throw ApiError.unauthorized("Account no longer active");
   return {
     user: publicUser(user),
     permissions: permissionsForRole(user.role),

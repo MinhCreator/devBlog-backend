@@ -25,7 +25,7 @@ function authorBrief(user) {
       (first || last ? `${first} ${last}`.trim() : user.email) ||
       null,
     handle: user.handle,
-    avatarUrl: user.avatarUrl,
+    avatarUrl: `${config.imageDns}${ user.avatarUrl }`,
   };
 }
 
