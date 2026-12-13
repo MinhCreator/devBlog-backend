@@ -1,6 +1,7 @@
 import { prisma } from "../prisma.js";
 import { ApiError } from "../errors.js";
 import { assertUuid, toPrismaError } from "../upload/common.js";
+import { config } from "../config.js";
 
 const SLUG_RE = /[^a-z0-9]+/g;
 
@@ -62,7 +63,7 @@ export function serializePost(post) {
     dek: post.dek,
     body: post.body,
     cover: post.coverSeed
-      ? { seed: post.coverSeed, alt: post.coverAlt }
+      ? { seed: config.imageDns ? config.imageDns + post.coverSeed : post.coverSeed, alt: post.coverAlt }
       : undefined,
     authorId: post.authorId,
     author: authorPublic(post.author),
