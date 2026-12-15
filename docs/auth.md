@@ -130,7 +130,7 @@ Prisma schema: [`prisma/schema.prisma`](./../prisma/schema.prisma)
 | `bio` | text nullable | short bio |
 | `location`, `website`, `github`, `twitter` | varchar nullable | profile/social links |
 | `avatar_url` | varchar nullable | profile picture URL |
-| `role` | enum `Role` | `ADMIN` \| `MANAGER` \| `VIEWER`, default `VIEWER` |
+| `role` | enum `Role` | `ADMIN` \| `MANAGER` \| `VIEWER` \| `AUTHOR`, default `AUTHOR` |
 | `is_active` | boolean | inactive accounts cannot log in or refresh |
 | `token_version` | int | incremented on security changes, revokes all sessions |
 | `created_at`, `updated_at` | timestamptz | |

@@ -93,7 +93,7 @@ Health/ready are mounted on the app directly (not under `/api`):
 All IDs are UUID (`@db.Uuid`); `createdAt`/`updatedAt` use `@map("created_at")`/`@updatedAt`.
 
 **Identity & auth**
-- `User` — `id`, `email`(@unique), `passwordHash`, `firstName`, `lastName`, `role` (ADMIN\|MANAGER\|VIEWER, default VIEWER), `isActive`, `tokenVersion`, `lastLoginAt`, `failedLoginCount`, `lockedUntil`, plus blog fields `name`, `handle`(@unique), `bio`, `location`, `website`, `github`, `twitter`, `avatarUrl`.
+- `User` — `id`, `email`(@unique), `passwordHash`, `firstName`, `lastName`, `role` (ADMIN\|MANAGER\|VIEWER\|AUTHOR, default AUTHOR), `isActive`, `tokenVersion`, `lastLoginAt`, `failedLoginCount`, `lockedUntil`, plus blog fields `name`, `handle`(@unique), `bio`, `location`, `website`, `github`, `twitter`, `avatarUrl`, `coverUrl`.
 - `RefreshToken` — hashed token, `userId` FK cascade, `tokenVersion`, `expiresAt`, `revokedAt`.
 - `PasswordResetToken` — hashed token, `userId`, `expiresAt`, `usedAt`.
 - `Invite` — `email`, `role`, `tokenHash`, `invitedById`, `expiresAt`, `acceptedAt`.

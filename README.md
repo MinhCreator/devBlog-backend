@@ -22,15 +22,15 @@ Serves a REST API under `/api` and `/api/v1` for posts, tags, comments, discussi
 
 ```
 blog-backend/
-├── index.js              # Serverless export (Vercel): createApp + export default
+├── index.js              # Traditional entry: createApp() + listen on config.port (always listens; no config assertion)
 ├── server.js             # Dev/prod entry (--watch): assertAuthConfig + assertR2Config, listen, graceful shutdown
-├── api/index.js          # Vercel route handler (maps all requests to createApp)
+├── api/index.js          # Vercel route handler (maps all requests to createApp): createApp + export default app
 ├── vercel.json           # Vercel deployment config
 ├── .env / .env.example   # Runtime config (copy .env.example to .env)
 ├── prisma7.config.ts     # Prisma config (datasource URL from DIRECT_URL)
 ├── prisma/
 │   ├── schema.prisma     # Data model (single source of truth)
-│   ├── migrations/       # SQL migrations
+│   ├── migrations/       # SQL migrations (legacy WMS + devblog; prisma db push is the working path)
 │   └── seed.js           # Idempotent bootstrap + Kernel blog demo data
 ├── src/
 │   ├── app.js            # createApp(): security headers, request context, pino http,
@@ -44,7 +44,6 @@ blog-backend/
 │   ├── authz/            # policy (principalFromUser, can, requirePermission, requireAnyPermission),
 │   │                     # permissions, roles, audit, scope
 │   ├── auth/             # router, service, token, validate (register/login/refresh/logout/me,
-│   │                     # request-access, invites, accept-invite, access-requests,
 │   │                     # forgot-password, reset-password, logout-all)
 │   ├── users/            # router (user list/get/patch, revoke sessions)
 │   ├── audit/            # router (audit event listing)
@@ -73,7 +72,7 @@ blog-backend/
 - Pagination / validation helpers live in `src/upload/common.js`: `parsePagination`, `pagedResponse`, `assertUuid`, `optionalUuid`, `requireString`, `optionalString`, `requireEnum`, `toPrismaError`.
 - Rate limiting: named tiers (`registerLimiter`, `authLimiter`, `sessionLimiter`, `readLimiter`, `writeLimiter`, `txnWriteLimiter`, `heavyLimiter`, `globalLimiter`, plus `limiter` alias); keyed by authenticated `user:<sub>` or IP+email; draft-8 headers; Postgres store by default, memory in tests.
 - UUID primary keys (`@db.Uuid`), `createdAt`/`updatedAt` `@updatedAt`, soft patterns via `isActive`.
-- Security roles: `ADMIN`, `MANAGER`, `VIEWER` (no OFFICE/OPERATOR in the schema).
+- Security roles: `ADMIN`, `MANAGER`, `VIEWER`, `AUTHOR` (default `User.role` is `AUTHOR`).
 
 ## Commands (run with `bun` from `blog-backend/`)
 
@@ -136,22 +135,35 @@ curl -s -X POST $BASE/auth/register \
 | Variable | Default | Notes |
 |----------|---------|-------|
 | `DATABASE_URL` | — | Postgres string, e.g. `postgresql://postgres:postgres@127.0.0.1:5432/kernel?pgbouncer=true` |
+| `DIRECT_URL` | — | Postgres string for Prisma 7 config / migrations |
 | `JWT_SECRET` | — (required) | HS256, ≥16 chars, enforced by `assertAuthConfig()` |
 | `JWT_ACCESS_TTL` | `15m` | any jsonwebtoken lifetime |
+| `JWT_STAFF_ACCESS_TTL` | `8h` | short-lived token lifetime for badge/PIN staff logins |
 | `JWT_REFRESH_TTL_DAYS` | `7` | opaque token, SHA-256 stored |
 | `BCRYPT_ROUNDS` | `10` | passwords + staff PINs (12+ for production) |
 | `PORT` / `CORS_ORIGIN` | `3000` / `http://localhost:3000` | comma-separated origins allowed |
+| `PUBLIC_APP_URL` | `http://localhost:5173` | browser origin for invite/reset links (local/demo only) |
 | `RATE_LIMIT_STORE` | `postgres` | shared counter store; `memory` in test |
 | `AUTHZ_MODE` | `enforce` | `log` shadows denials, `enforce` denies |
 | `ALLOW_SELF_REGISTRATION` | `false` | invite-only by default; `true` only for local/demo |
 | `COOKIE_SAME_SITE` | `lax` | `none` requires `NODE_ENV=production` + HTTPS |
+| `TRUST_PROXY_HOPS` | `0` | reverse-proxy hops in front of the app (express `trust proxy`) |
+| `IMAGE_URL` | — | public image DNS |
+| `R2_ACCOUNT_ID` / `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | — | Cloudflare R2 credentials (required by `server.js`) |
+| `R2_BUCKET_NAME` | `devblog-images` | R2 bucket name |
+| `R2_ENDPOINT` | — | optional S3 endpoint override (local MinIO / tests) |
+| `UPLOAD_URL_TTL_SECONDS` | `300` | presigned PUT lifetime |
+| `UPLOAD_GET_URL_TTL_SECONDS` | `600` | presigned GET lifetime |
+| `UPLOAD_PENDING_TTL_MINUTES` | `30` | pending-upload TTL before sweep |
+| `UPLOAD_IMAGE_MAX_MB` | `5` | max upload size |
+| `UPLOAD_ALLOWED_MIME` | `image/jpeg,image/png,image/webp,image/avif` | allowed MIME types |
 
 See `.env.example` for all rate-limit and R2 upload variables.
 
 ## Data Model (Prisma `prisma/schema.prisma`)
 
 ### Core Auth Models
-- **User** — email, passwordHash, role (ADMIN/MANAGER/VIEWER), isActive, tokenVersion, lockedUntil, blog fields (handle, bio, avatar, links)
+- **User** — email, passwordHash, role (`ADMIN`/`MANAGER`/`VIEWER`/`AUTHOR`, default `AUTHOR`), isActive, tokenVersion, lockedUntil, blog fields (name, handle, bio, location, website, github, twitter, avatarUrl, coverUrl)
 - **RefreshToken** — tokenHash (SHA-256), userId, tokenVersion, expiresAt, revokedAt
 - **PasswordResetToken** — tokenHash, userId, expiresAt, usedAt
 - **Invite** — email, role, tokenHash, invitedById, expiresAt, acceptedAt
@@ -161,7 +173,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 - **Post** — slug (@unique), title, dek, body, coverSeed, coverAlt, status (DRAFT/PUBLISHED), publishedAt, authorId, readMinutes, reactionCount, commentCount, isFeatured, isStaffPick, tags (PostTag[])
 - **Tag** — slug (@unique), label, description, tone, posts (PostTag[])
 - **PostTag** — composite PK (postId, tagId)
-- **Comment** — postId, authorId, parentId (self-relation), body, reactionCount, replies
+- **Comment** — postId, authorId, parentId (self-relation), body, reactionCount, replies, reactions
 - **Reaction** — userId, postId?/commentId?, type (LIKE/LOVE), unique per user+post/comment
 - **Follow** — followerId, followingId, unique composite
 - **Discussion** — title, authorId, tagSlugs[], isAnswered, replyCount, activity, replies
@@ -174,7 +186,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 - **RateLimitCounter** — key, totalHits, resetAt
 
 ### Enums (Postgres-native)
-- `UserRole`: `ADMIN`, `MANAGER`, `VIEWER`
+- `UserRole`: `ADMIN`, `MANAGER`, `VIEWER`, `AUTHOR`
 - `PostStatus`: `DRAFT`, `PUBLISHED`
 - `ReactionType`: `LIKE`, `LOVE`
 - `FileUploadStatus`: `PENDING`, `COMPLETED`, `FAILED`, `EXPIRED`
@@ -196,21 +208,21 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | POST | `/auth/reset-password` | PUB | {token, newPassword} → {status: OK} |
 | POST | `/auth/logout-all` | BEARER | Revoke all sessions, new tokenVersion |
 
-**Not implemented in current codebase:** `/auth/invites`, `/auth/accept-invite`, `/auth/request-access`, `/auth/staff-login` — documented but not routed.
+**Not implemented in current codebase:** `/auth/invites`, `/auth/accept-invite`, `/auth/request-access` — models exist in Prisma but are not wired in `src/auth/router.js`.
 
 ### Users (`requireAuth` + `user:read`/`user:write`)
 | Method | Path | Guard | Description |
 |--------|------|-------|-------------|
 | GET | `/users` | PERM `user:read` | Paged list, filter by role/isActive/search |
 | GET | `/users/:id` | PERM `user:read` | User by id |
+| PATCH | `/users/me` | BEARER | Current user partial update |
 | PATCH | `/users/:id` | PERM `user:write` + owner/admin | Partial update (security change revokes sessions) |
-| DELETE | `/users/:id` | PERM `user:write` + owner/admin | Delete user |
 | POST | `/users/:id/revoke-sessions` | PERM `user:write` | Revoke all user sessions |
 
 ### Posts (`requireAuth` + `post:write` for writes, BEARER for reads)
 | Method | Path | Guard | Description |
 |--------|------|-------|-------------|
-| GET | `/posts` | BEARER | `?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit` → paged |
+| GET | `/posts` | BEARER | `?tag ?author ?status ?sort=latest\|trending\|for-you ?page ?limit` → paged |
 | GET | `/posts/me` | BEARER | Author's own posts incl. drafts |
 | GET | `/posts/search` | BEARER | `?q ?tag ?sort ?page ?limit` → paged search |
 | GET | `/posts/:slug` | BEARER | Published post by slug |
@@ -282,7 +294,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 
 ## Auth & Security
 
-- **Access token**: JWT (HS256), 15m TTL, payload `{ sub, email, role, tokenVersion, iss: "devblog-auth" }`, sent as `Authorization: Bearer <token>`
+- **Access token**: JWT (HS256), 15m TTL, payload `{ kind, role, email, tokenVersion, sub, iat, exp }`, issuer `devblog-auth`, sent as `Authorization: Bearer <token>`
 - **Refresh token**: Opaque 48-byte base64url, SHA-256 stored in DB, 7d TTL, HttpOnly cookie on `/api/auth` (SameSite=lax, Secure in production)
 - **Rotation**: `/auth/refresh` revokes old token atomically in same transaction; reuse of a revoked/expired token revokes **all** user sessions → 401
 - **Lockout**: 5 failed logins → 15min lock (`AUTH_MAX_FAILED_LOGINS`, `AUTH_LOCK_MINUTES`)

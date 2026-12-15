@@ -297,7 +297,7 @@ curl -s -X POST $BASE/auth/register \
     <h3>All 15 tables</h3>
     <div class="tblwrap"><table><thead><tr><th>Table</th><th>Key design points</th></tr></thead><tbody id="tableBody"></tbody></table></div>
     <h3>Enums are Postgres-native</h3>
-    <p style="font-size:.9rem"><span class="pill put">PostStatus</span> DRAFT · PUBLISHED &nbsp; <span class="pill post">ReactionType</span> LIKE · LOVE &nbsp; <span class="pill get">UserRole</span> ADMIN · MANAGER · VIEWER &nbsp; <span class="pill patch">file_upload_status</span> PENDING · COMPLETED · FAILED · EXPIRED &nbsp; <span class="pill delete">image_purpose</span> POST_COVER · POST_IMAGE · AVATAR</p>
+    <p style="font-size:.9rem"><span class="pill put">PostStatus</span> DRAFT · PUBLISHED &nbsp; <span class="pill post">ReactionType</span> LIKE · LOVE &nbsp; <span class="pill get">UserRole</span> ADMIN · MANAGER · VIEWER · AUTHOR &nbsp; <span class="pill patch">file_upload_status</span> PENDING · COMPLETED · FAILED · EXPIRED &nbsp; <span class="pill delete">image_purpose</span> POST_COVER · POST_IMAGE · AVATAR</p>
   </div>
 </section>
 
@@ -482,7 +482,7 @@ document.querySelectorAll('#sysmap .nd').forEach(function(n){
 });
 
 var TABLES=[
- ['users','id · email · passwordHash · firstName · lastName · handle (@unique) · role · isActive · tokenVersion · name · bio · location · website · github · twitter · avatarUrl'],
+ ['users','id · email · passwordHash · firstName · lastName · handle (@unique) · role ADMIN|MANAGER|VIEWER|AUTHOR · isActive · tokenVersion · name · bio · location · website · github · twitter · avatarUrl · coverUrl'],
  ['posts','id · slug (@unique) · title · dek? · body · coverSeed? · coverAlt? · status DRAFT|PUBLISHED · publishedAt? · authorId → users · readMinutes · reactionCount · commentCount · isFeatured · isStaffPick'],
  ['tags','id · slug (@unique) · label · description? · tone · posts PostTag[]'],
  ['post_tag','postId · tagId (@@id composite) — many-to-many join'],
@@ -515,33 +515,33 @@ var EPS=[
  ['users','GET','/users','auth + user:read → paged list','curl "$BASE/users?page=1&limit=20" -H "Authorization: Bearer $ACCESS"'],
  ['users','GET','/users/:id','auth + user:read → user by id','curl $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],
  ['users','PATCH','/users/:id','auth + user:write, owner or ADMIN → partial update','curl -X PATCH $BASE/users/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"bio":"Kernel contributor"}\''],
- ['users','DELETE','/users/:id','auth + user:write, owner or ADMIN → delete','curl -X DELETE $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],
+ ['users','PATCH','/users/me','auth → current user partial update','curl -X PATCH $BASE/users/me -H "Authorization: Bearer $ACCESS"'],
  ['users','POST','/users/:id/revoke-sessions','auth + user:write → revoke all user sessions','curl -X POST $BASE/users/ID/revoke-sessions -H "Authorization: Bearer $ACCESS"'],
- ['posts','GET','/posts','?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit → paged','curl "$BASE/posts?tag=kernel&page=1&limit=20"'],
+ ['posts','GET','/posts','public · ?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit → paged','curl "$BASE/posts?tag=kernel&page=1&limit=20"'],
  ['posts','GET','/posts/me','auth → author\'s own posts incl. drafts','curl $BASE/posts/me -H "Authorization: Bearer $ACCESS"'],
- ['posts','GET','/posts/search','?q ?tag ?sort ?page ?limit → paged search','curl "$BASE/posts/search?q=prisma&page=1&limit=20"'],
- ['posts','GET','/posts/:slug','published post by slug','curl $BASE/posts/my-first-post'],
- ['posts','GET','/posts/trending/tags','?limit → trending tags','curl "$BASE/posts/trending/tags?limit=10"'],
- ['posts','GET','/posts/trending/topics','?limit → trending topics','curl "$BASE/posts/trending/topics?limit=10"'],
- ['posts','GET','/posts/trending/developers','?limit → popular developers','curl "$BASE/posts/trending/developers?limit=10"'],
- ['posts','GET','/posts/trending/weekly','?limit → weekly highlights','curl "$BASE/posts/trending/weekly?limit=3"'],
+ ['posts','GET','/posts/search','public · ?q ?tag ?sort ?page ?limit → paged search','curl "$BASE/posts/search?q=prisma&page=1&limit=20"'],
+ ['posts','GET','/posts/:slug','public · published post by slug','curl $BASE/posts/my-first-post'],
+ ['posts','GET','/posts/trending/tags','public · ?limit → trending tags','curl "$BASE/posts/trending/tags?limit=10"'],
+ ['posts','GET','/posts/trending/topics','public · ?limit → trending topics','curl "$BASE/posts/trending/topics?limit=10"'],
+ ['posts','GET','/posts/trending/developers','public · ?limit → popular developers','curl "$BASE/posts/trending/developers?limit=10"'],
+ ['posts','GET','/posts/trending/weekly','public · ?limit → weekly highlights','curl "$BASE/posts/trending/weekly?limit=3"'],
  ['posts','POST','/posts','auth + post:write →201 {title,body,dek?,coverSeed?,coverAlt?,readMinutes?,isFeatured?,isStaffPick?,status,tags[]}','curl -X POST $BASE/posts -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"title":"Kernel 101","body":"…","status":"DRAFT","tags":["kernel"]}\''],
  ['posts','PATCH','/posts/:id','auth + post:write, owner or ADMIN → partial update','curl -X PATCH $BASE/posts/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"status":"PUBLISHED"}\''],
  ['posts','DELETE','/posts/:id','auth + post:write, owner or ADMIN → 204','curl -X DELETE $BASE/posts/ID -H "Authorization: Bearer $ACCESS"'],
  ['posts','POST','/posts/:id/reactions','auth + post:write → {type:LIKE|LOVE}','curl -X POST $BASE/posts/ID/reactions -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"type":"LIKE"}\''],
- ['tags','GET','/tags','?page ?limit → paged','curl "$BASE/tags?page=1&limit=20"'],
- ['tags','GET','/tags/search','?q ?page ?limit → search tags','curl "$BASE/tags/search?q=react&page=1&limit=20"'],
- ['tags','GET','/tags/:slug','tag by slug','curl $BASE/tags/kernel'],
- ['comments','GET','/posts/:postId/comments','?page ?limit → paged top-level + replies','curl "$BASE/posts/PID/comments?page=1&limit=20"'],
+ ['tags','GET','/tags','public · ?page ?limit → paged','curl "$BASE/tags?page=1&limit=20"'],
+ ['tags','GET','/tags/search','public · ?q ?page ?limit → search tags','curl "$BASE/tags/search?q=react&page=1&limit=20"'],
+ ['tags','GET','/tags/:slug','public · tag by slug','curl $BASE/tags/kernel'],
+ ['comments','GET','/posts/:postId/comments','public · ?page ?limit → paged top-level + replies','curl "$BASE/posts/PID/comments?page=1&limit=20"'],
  ['comments','POST','/comments','auth + comment:write →201 {postId,body,parentId?}','curl -X POST $BASE/comments -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"postId":"P","body":"Great post!"}\''],
  ['comments','POST','/comments/:id/reactions','auth + comment:write → toggle LIKE/LOVE','curl -X POST $BASE/comments/CID/reactions -H "Authorization: Bearer $ACCESS"'],
- ['discussions','GET','/discussions','?tag ?answered ?page ?limit → paged','curl "$BASE/discussions?answered=false&page=1&limit=20"'],
- ['discussions','GET','/discussions/search','?q ?page ?limit → search by title/tagSlugs','curl "$BASE/discussions/search?q=prisma&page=1&limit=20"'],
- ['discussions','GET','/discussions/:id','with replies','curl $BASE/discussions/ID'],
+ ['discussions','GET','/discussions','public · ?tag ?answered ?page ?limit → paged','curl "$BASE/discussions?answered=false&page=1&limit=20"'],
+ ['discussions','GET','/discussions/search','public · ?q ?page ?limit → search by title/tagSlugs','curl "$BASE/discussions/search?q=prisma&page=1&limit=20"'],
+ ['discussions','GET','/discussions/:id','public · with replies','curl $BASE/discussions/ID'],
  ['discussions','POST','/discussions','auth + discussion:write →201 {title,tagSlugs[]}','curl -X POST $BASE/discussions -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"title":"Help with Prisma","tagSlugs":["kernel","prisma"]}\''],
  ['discussions','POST','/discussions/:id/replies','auth + discussion:write →201 {body}','curl -X POST $BASE/discussions/ID/replies -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"body":"Try db push"}\''],
- ['profiles','GET','/profiles/search','?q ?page ?limit → search profiles','curl "$BASE/profiles/search?q=alice&page=1&limit=20"'],
- ['profiles','GET','/profiles/:handle','public profile + recent posts + isFollowing','curl $BASE/profiles/ana'],
+ ['profiles','GET','/profiles/search','public · ?q ?page ?limit → search profiles','curl "$BASE/profiles/search?q=alice&page=1&limit=20"'],
+ ['profiles','GET','/profiles/:handle','public · public profile + recent posts + isFollowing','curl $BASE/profiles/ana'],
  ['profiles','POST','/profiles/:handle/follow','auth + profile:write →201 following','curl -X POST $BASE/profiles/ana/follow -H "Authorization: Bearer $ACCESS"'],
  ['profiles','DELETE','/profiles/:handle/follow','auth + profile:write → 204 unfollow','curl -X DELETE $BASE/profiles/ana/follow -H "Authorization: Bearer $ACCESS"'],
  ['audit','GET','/audit','auth + audit:read → admin all, user own events','curl $BASE/audit -H "Authorization: Bearer $ACCESS"'],

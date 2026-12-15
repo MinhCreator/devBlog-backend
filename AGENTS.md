@@ -22,13 +22,13 @@ Not part of the Next.js frontend build/deploy. Has its own `package.json`, `pris
 backend/
   index.js              App entry: createApp + listen on config.port (always listens); no config assertion
   server.js             Dev/prod entry (--watch): assertAuthConfig + assertR2Config, createApp, listen, graceful shutdown
-  api/index.js          Serverless export (vercel.json maps all requests here): createApp + export default
+  api/index.js          Serverless export (vercel.json maps all requests here): createApp + export default app
   vercel.json           Vercel deployment config
   .env / .env.example   Runtime config (copy .env.example to .env)
   prisma7.config.ts     Prisma config (datasource URL from DIRECT_URL)
   prisma/
     schema.prisma       Data model (single source of truth)
-    migrations/         SQL migrations
+    migrations/         SQL migrations (legacy WMS + devblog; prisma db push is the working path)
     seed.js             Idempotent bootstrap + Kernel blog demo data
   src/
     app.js              createApp(): security headers, request context, pino http,
@@ -48,10 +48,10 @@ backend/
     audit/              router (audit event listing)
     notification/       router + index (notification listing, createNotification)
     posts/              router + service   (blog: list/get/me/create/patch/delete/reactions)
-    tags/               router             (blog: tag list/get)
+    tags/               router             (blog: tag list/get/search)
     comments/           router             (blog: post comments + replies + reactions)
-    discussions/        router             (blog: threads + replies)
-    profiles/           router             (blog: profile by handle + follow/unfollow)
+    discussions/        router             (blog: threads + replies + search)
+    profiles/           router             (blog: profile by handle + follow/unfollow + search)
     upload/             router + service + common + storage (R2 presigned uploads at /api/uploads)
     swagger/            swagger docGen
     lib/                env helpers (intEnv, boolEnv, listEnv) used by config
@@ -70,7 +70,7 @@ backend/
 - Pagination / validation helpers live in `src/upload/common.js`: `parsePagination`, `pagedResponse`, `assertUuid`, `optionalUuid`, `requireString`, `optionalString`, `requireEnum`, `toPrismaError`.
 - Rate limiting: named tiers (`registerLimiter`, `authLimiter`, `sessionLimiter`, `readLimiter`, `writeLimiter`, `txnWriteLimiter`, `heavyLimiter`, `globalLimiter`, plus `limiter` alias); keyed by authenticated `user:<sub>` or IP+email; draft-8 headers; Postgres store by default, memory in tests.
 - UUID primary keys (`@db.Uuid`), `createdAt`/`updatedAt` `@updatedAt`, soft patterns via `isActive`.
-- Security roles: `ADMIN`, `MANAGER`, `VIEWER`, `AUTHOR` (no OFFICE/OPERATOR in the schema).
+- Security roles: `ADMIN`, `MANAGER`, `VIEWER`, `AUTHOR`. Default `User.role` is `AUTHOR` (schema `@default(AUTHOR)`).
 
 ## Commands (run with `bun` from `backend/`)
 
@@ -91,11 +91,11 @@ backend/
 
 Kept existing auth models intact; added Kernel blog models:
 
-- `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role`, `isActive`, `tokenVersion`, **`lastLoginAt`**, **`failedLoginCount`**, **`lockedUntil`**, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, `createdAt`, `updatedAt`
+- `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role` (ADMIN/MANAGER/VIEWER/AUTHOR, default AUTHOR), `isActive`, `tokenVersion`, **`lastLoginAt`**, **`failedLoginCount`**, **`lockedUntil`**, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, **`coverUrl`**, `createdAt`, `updatedAt`
 - `Post`: `id`, `slug` (`@unique`), `title`, `dek?`, `body`, `coverSeed?`, `coverAlt?`, `status` (`PostStatus`: DRAFT|PUBLISHED), `publishedAt?`, `authorId → User`, `readMinutes`, `reactionCount`, `commentCount`, `isFeatured`, `isStaffPick`, `tags PostTag[]`, `comments Comment[]`, `reactions Reaction[]`, `createdAt`, `updatedAt`
 - `Tag`: `id`, `slug` (`@unique`), `label`, `description?`, `tone`, `posts PostTag[]`
 - `PostTag`: `postId`, `tagId` (`@@id([postId, tagId])`)
-- `Comment`: `id`, `postId → Post`, `authorId → User`, `parentId? → Comment` (self-relation `CommentReplies`), `body`, `reactionCount`, `replies Comment[]`, `createdAt`, `updatedAt`
+- `Comment`: `id`, `postId → Post`, `authorId → User`, `parentId? → Comment` (self-relation `CommentReplies`), `body`, `reactionCount`, `replies Comment[]`, `reactions Reaction[]`, `createdAt`, `updatedAt`
 - `Reaction`: `id`, `userId → User`, `postId? → Post`, `commentId? → Comment`, `type` (`ReactionType`: LIKE|LOVE), `@@unique([userId,postId])`, `@@unique([userId,commentId])`, `createdAt`
 - `Follow`: `id`, `followerId → User` (`Follower`), `followingId → User` (`Following`), `@@unique([followerId,followingId])`, `createdAt`
 - `Discussion`: `id`, `title`, `authorId → User`, `tagSlugs String[]`, `isAnswered`, `replyCount`, `activity?`, `replies DiscussionReply[]`, `createdAt`, `updatedAt`
@@ -103,45 +103,52 @@ Kept existing auth models intact; added Kernel blog models:
 
 Auth models retained: `RefreshToken`, `PasswordResetToken`, `Invite`, `AccessRequest`, `AuditEvent`, `Notification`, `FileUpload`, `RateLimitCounter`.
 
+Migrations: `prisma/migrations/` contains legacy WMS tables plus `20261127062228_devblog`. The working path is `prisma db push` against `prisma/schema.prisma`; migrations are not currently in sync with the schema.
+
 ## API (mounted under `/api` and `/api/v1`)
 
-Auth (existing): `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/request-access`, `/auth/invites`, `/auth/accept-invite`, `/auth/access-requests` (GET list, POST approve/:id, POST reject/:id), `/auth/forgot-password`, `/auth/reset-password`, `/auth/logout-all`
-Users (existing, all `requireAuth`): `GET /users`, `GET|PATCH /users/:id`, `POST /users/:id/revoke-sessions`
+Auth (existing): `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/me`, `/auth/forgot-password`, `/auth/reset-password`, `/auth/logout-all`
+(Invite / request-access / accept-invite routes are modeled in Prisma but not wired in `src/auth/router.js`.)
+
+Users (existing, all `requireAuth`): `GET /users`, `GET /users/:id`, `PATCH /users/me`, `PATCH /users/:id`, `POST /users/:id/revoke-sessions`
 Audit (existing, `requireAuth` + `audit:read`): `GET /audit`, `GET /audit/:id`
-Notifications (existing, `requireAuth`): `GET /notifications`
+Notifications (existing, `requireAuth`): `GET /notifications`, `PATCH /notifications/:id/read`, `POST /notifications/mark-all-read`, `DELETE /notifications/:id`, `POST /notifications`
 Uploads (new, `requireAuth` + `upload:read`/`upload:write`): `POST /uploads/images/presign`, `POST /uploads/images/:id/confirm`, `GET /uploads/images`, `GET /uploads/images/:id/content`, `DELETE /uploads/images/:id`
 Blog (new):
-- `GET /posts` — query `?tag=`, `?author=`, `?status=`, `?sort=latest|trending|for-you`, `?page=`, `?limit=`
-- `GET /posts/search` — query `?q=`, `?tag=`, `?sort=`, `?page=`, `?limit=`
-- `GET /posts/:slug`
-- `GET /posts/me` (auth) — author's own posts incl. drafts
-- `GET /posts/trending/tags`, `GET /posts/trending/topics`, `GET /posts/trending/developers`, `GET /posts/trending/weekly`
+- `GET /posts` — query `?tag=`, `?author=`, `?status=`, `?sort=latest|trending|for-you`, `?page=`, `?limit=` (public reads)
+- `GET /posts/search` — query `?q=`, `?tag=`, `?sort=`, `?page=`, `?limit=` (public reads)
+- `GET /posts/:slug` — published post by slug (public reads)
+- `GET /posts/me` (auth, BEARER) — author's own posts incl. drafts
+- `GET /posts/trending/tags`, `GET /posts/trending/topics`, `GET /posts/trending/developers`, `GET /posts/trending/weekly` (public reads)
 - `POST /posts` (auth, `post:write`) — create; body: `title`, `body`, `dek?`, `coverSeed?`, `coverAlt?`, `readMinutes?`, `isFeatured?`, `isStaffPick?`, `status` (DRAFT|PUBLISHED), `tags string[]`
 - `PATCH /posts/:id` (auth, `post:write`, owner or ADMIN)
 - `DELETE /posts/:id` (auth, `post:write`, owner or ADMIN)
 - `POST /posts/:id/reactions` (auth, `post:write`) — body `{ type: "LIKE"|"LOVE" }`
-- `GET /tags` — `?page=`, `?limit=`
-- `GET /tags/:slug`
-- `GET /posts/:postId/comments` — `?page=`, `?limit=`
+- `GET /tags` — `?page=`, `?limit=` (public reads)
+- `GET /tags/search` — `?q=`, `?page=`, `?limit=` (public reads)
+- `GET /tags/:slug` (public reads)
+- `GET /posts/:postId/comments` — `?page=`, `?limit=` (public reads)
 - `POST /comments` (auth, `comment:write`) — body: `postId`, `body`, `parentId?`
 - `POST /comments/:id/reactions` (auth, `comment:write`) — body `{ type?: "LIKE"|"LOVE" }`
-- `GET /discussions` — `?tag=`, `?answered=true|false`, `?page=`, `?limit=`
-- `GET /discussions/:id` — with replies
+- `GET /discussions` — `?tag=`, `?answered=true|false`, `?page=`, `?limit=` (public reads)
+- `GET /discussions/search` — `?q=`, `?page=`, `?limit=` (public reads)
+- `GET /discussions/:id` — with replies (public reads)
 - `POST /discussions` (auth, `discussion:write`) — body: `title`, `tagSlugs string[]`
 - `POST /discussions/:id/replies` (auth, `discussion:write`) — body: `body`
-- `GET /profiles/:handle`
+- `GET /profiles/:handle` (public reads)
+- `GET /profiles/search` — `?q=`, `?page=`, `?limit=` (public reads)
 - `POST /profiles/:handle/follow` (auth, `profile:write`)
 - `DELETE /profiles/:handle/follow` (auth, `profile:write`)
 - `GET /health`, `GET /ready`
 
 ## Auth / security notes
 
-- `config.corsOrigins` defaults to `http://localhost:3000`; set `CORS_ORIGIN` to the frontend origin in production. (`.env.example` uses `http://localhost:5173` for the SPA.)
+- `config.corsOrigins` defaults to `["http://localhost:3000"]`; set `CORS_ORIGIN` to the frontend origin in production. (`.env.example` uses `http://localhost:5173` for the SPA.)
 - `config.publicAppUrl` builds invite/reset links in local/demo only; production never leaks tokens in responses.
 - Refresh-token cookie `COOKIE_SAME_SITE` (`lax` same-site, `none` requires `NODE_ENV=production` + HTTPS).
 - `ALLOW_SELF_REGISTRATION=false` by default (invite-only); set `true` only for local/demo.
 - `assertAuthConfig()` requires `DATABASE_URL` and `JWT_SECRET` (≥16 chars) before the server starts. `assertR2Config()` (dev entry only) requires R2 credentials.
-- Access-token payload: `{ role, email, sub, iat, exp }`, issuer `kernel-blog-auth`.
+- Access-token payload: `{ kind, role, email, tokenVersion, sub, iat, exp }`, issuer `devblog-auth`.
 - `requireAuth` re-validates `isActive`, `tokenVersion`, and `lockedUntil` every request; sets `req.auth` and `req.principal`.
 
 ## Database
