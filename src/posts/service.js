@@ -2,6 +2,7 @@ import { prisma } from "../prisma.js";
 import { ApiError } from "../errors.js";
 import { assertUuid, toPrismaError } from "../upload/common.js";
 import { config } from "../config.js";
+import { createNotification } from "../notification/router.js";
 
 const SLUG_RE = /[^a-z0-9]+/g;
 
@@ -274,6 +275,9 @@ export async function createPost(data, authorId) {
         });
         return serializePost(created);
       });
+      if (data.status === "PUBLISHED") {
+        await notifyFollowersOfNewPost(authorId, created.id, created.slug, created.title).catch(() => {});
+      }
       return post;
     } catch (err) {
       lastErr = err;
@@ -386,9 +390,16 @@ export async function listMyPosts(authorId, { page, limit, skip }) {
 
 export async function togglePostReaction(postId, userId, type = "LIKE") {
   await assertUuid(postId, "postId");
+  let postAuthorId, postSlug, postAuthorNotifications;
   const result = await prisma.$transaction(async (tx) => {
-    const post = await tx.post.findUnique({ where: { id: postId } });
+    const post = await tx.post.findUnique({
+      where: { id: postId },
+      include: { author: { select: { notificationsEnabled: true } } },
+    });
     if (!post) throw ApiError.notFound("Post not found");
+    postAuthorId = post.authorId;
+    postSlug = post.slug;
+    postAuthorNotifications = post.author.notificationsEnabled;
     const existing = await tx.reaction.findFirst({
       where: { userId, postId },
     });
@@ -414,6 +425,26 @@ export async function togglePostReaction(postId, userId, type = "LIKE") {
     });
     return { action: "added", type };
   });
+  if (result.action === "removed") return result;
+  if (userId !== postAuthorId && postAuthorNotifications) {
+    const actor = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, handle: true },
+    });
+    const actorName = actor?.name ?? actor?.handle ?? userId;
+    await createNotification({
+      userId: postAuthorId,
+      title:
+        result.action === "added"
+          ? "New reaction on your post"
+          : "Reaction on your post",
+      detail: `${actorName} reacted to your post`,
+      action: "reacted",
+      entityType: "post",
+      entityId: postId,
+      link: `/post/${postSlug}`,
+    });
+  }
   return result;
 }
 
@@ -565,4 +596,29 @@ export async function getWeeklyHighlights(limit = 3) {
   }
 
   return highlights.slice(0, limit);
+}
+
+/** Notify all followers of an author that they published a new post. */
+export async function notifyFollowersOfNewPost(authorId, postId, slug, title) {
+  const BATCH = 50;
+  const follows = await prisma.follow.findMany({
+    where: { followingId: authorId },
+    select: { followerId: true },
+  });
+  for (let i = 0; i < follows.length; i += BATCH) {
+    const chunk = follows.slice(i, i + BATCH);
+    await Promise.all(
+      chunk.map(({ followerId }) =>
+        createNotification({
+          userId: followerId,
+          title: "New post from someone you follow",
+          detail: title,
+          action: "published",
+          entityType: "post",
+          entityId: postId,
+          link: `/post/${slug}`,
+        }),
+      ),
+    );
+  }
 }

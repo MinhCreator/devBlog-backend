@@ -4,6 +4,7 @@ import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { requirePermission } from "../authz/policy.js";
 import { writeLimiter, readLimiter } from "../middleware/rate-limiting.js";
+import { createNotification } from "../notification/router.js";
 import {
   assertUuid,
   parsePagination,
@@ -87,7 +88,10 @@ commentsRouter.post(
   const body = requireString(req.body, "body", { max: 5000 });
   const parentId = optionalUuid(req.body.parentId, "parentId");
 
-  const post = await prisma.post.findUnique({ where: { id: postId } });
+  const post = await prisma.post.findUnique({
+    where: { id: postId },
+    include: { author: { select: { notificationsEnabled: true } } },
+  });
   if (!post) throw ApiError.notFound("Post not found");
 
   if (parentId) {
@@ -110,6 +114,20 @@ commentsRouter.post(
     });
     return created;
   });
+  if (
+    req.principal.userId !== post.authorId &&
+    post.author.notificationsEnabled
+  ) {
+    await createNotification({
+      userId: post.authorId,
+      title: "New comment on your post",
+      detail: `${comment.author?.name ?? comment.authorId} commented on your post`,
+      action: "commented",
+      entityType: "post",
+      entityId: post.id,
+      link: `/post/${post.slug}`,
+    }).catch(() => {});
+  }
   res.status(201).json(serializeComment(comment, req.principal.userId));
 });
 

@@ -76,7 +76,8 @@ model User {
   github      String?   @map("github")
   twitter     String?   @map("twitter")
   avatarUrl   String?   @map("avatar_url")
-  coverUrl    String?   @map("cover_url")
+  coverUrl        String?   @map("cover_url")
+  notificationsEnabled Boolean @default(true) @map("notifications_enabled")
 
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")

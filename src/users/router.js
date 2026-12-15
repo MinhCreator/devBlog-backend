@@ -35,6 +35,7 @@ function publicUser(user) {
     twitter: user.twitter,
     avatarUrl: user.avatarUrl,
     coverUrl: user.coverUrl,
+    notificationsEnabled: user.notificationsEnabled,
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
   };
@@ -115,6 +116,7 @@ usersRouter.patch(
     if (req.body.avatarUrl !== undefined) data.avatarUrl = req.body.avatarUrl || null;
     if (req.body.coverUrl !== undefined) data.coverUrl = req.body.coverUrl || null;
 
+    if (req.body.notificationsEnabled !== undefined) data.notificationsEnabled = Boolean(req.body.notificationsEnabled);
     try {
       const updated = await prisma.$transaction(async (tx) => {
         const user = await tx.user.update({

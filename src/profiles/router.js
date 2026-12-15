@@ -4,6 +4,7 @@ import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { requirePermission } from "../authz/policy.js";
 import { writeLimiter, readLimiter } from "../middleware/rate-limiting.js";
+import { createNotification } from "../notification/router.js";
 import { parsePagination } from "../upload/common.js";
 import { serializePost } from "../posts/service.js";
 
@@ -139,6 +140,17 @@ profilesRouter.post(
     const follow = await prisma.follow.create({
       data: { followerId: viewerId, followingId: target.id },
     });
+    if (viewerId !== target.id && target.notificationsEnabled) {
+      await createNotification({
+        userId: target.id,
+        title: "New follower",
+        detail: `${viewerId} started following you`,
+        action: "followed",
+        entityType: "user",
+        entityId: viewerId,
+        link: `/profile/${viewerId}`,
+      }).catch(() => {});
+    }
     res.status(201).json({ following: target.id, createdAt: follow.createdAt.toISOString() });
   },
 );
