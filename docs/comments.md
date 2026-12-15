@@ -55,7 +55,8 @@ curl -s -X POST "$BASE/api/comments" -H "Authorization: Bearer $ACCESS_TOKEN" \
 `201 Created` — returns the created `Comment` object.
 Errors: `400 VALIDATION_ERROR` (invalid postId/parentId, empty body), `401 UNAUTHORIZED`, `404 NOT_FOUND` (post or parent comment not found, or parent belongs to a different post).
 
----
+**Side effects:** the post author is notified (`"New comment on your post"`). Self-comments do not notify; if the author has `notificationsEnabled=false` no notification is created.
+----
 
 ### POST `/api/comments/:id/reactions` (auth)
 Add or remove a LIKE reaction on a comment.

@@ -3,11 +3,11 @@
 JWT-based authentication for the Kernel Blog API — Express 5 + Prisma 7 + PostgreSQL.
 
 - **Access token**: short-lived JWT (default 15m), sent as `Authorization: Bearer <token>`. Issuer: `devblog-auth`.
-- **Refresh token**: opaque random string (default 7d), stored **hashed (SHA-256)** in the database, rotated on every refresh, revoked on logout. Delivered in an HttpOnly `refreshToken` cookie scoped to `/api/auth` (and returned in the response body).
+- **Refresh token**: opaque random string (default 7d), stored **hashed (SHA-256)** in the database, rotated on every refresh, revoked on logout. Delivered only as an HttpOnly `refreshToken` cookie scoped to `/api/auth` (never in response bodies).
 - **Password storage**: bcrypt hashes (`BCRYPT_ROUNDS`, default 10).
 - **Reuse detection**: presenting a revoked/expired refresh token revokes every active session for that user.
 - **Account lockout**: after `AUTH_MAX_FAILED_LOGINS` (default 5) failed logins, the account is locked for `AUTH_LOCK_MINUTES` (default 15).
-- **Self-registration**: disabled by default (`ALLOW_SELF_REGISTRATION=false`). When enabled, only `VIEWER` accounts can be created.
+- **Self-registration**: disabled by default (`ALLOW_SELF_REGISTRATION=false`); disabled calls return `403 REGISTRATION_DISABLED`. When enabled, accounts are created with role `AUTHOR` and a generated unique `handle`.
 
 ---
 
@@ -20,7 +20,7 @@ cp .env.example .env
 node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" >> .env   # or paste a value into .env
 bun install
 bun db:local     # terminal 1: local Postgres on :5432 (keep running)
-bun db:push      # terminal 2: create tables
+bunx prisma migrate deploy     # terminal 2: apply committed migrations
 bun dev          # terminal 2: API on http://localhost:3000
 ```
 
@@ -36,20 +36,17 @@ curl -s $BASE/ready
 curl -s -X POST $BASE/api/auth/register -H 'Content-Type: application/json' \
   -d '{"email":"demo@kernel.test","password":"secret-pass-1","firstName":"Demo","lastName":"User"}'
 
-LOGIN=$(curl -s -X POST $BASE/api/auth/login -H 'Content-Type: application/json' \
+LOGIN=$(curl -s -c cookies.txt -X POST $BASE/api/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"demo@kernel.test","password":"secret-pass-1"}')
 ACCESS=$(node -pe "JSON.parse(process.argv[1]).accessToken" "$LOGIN")
 
 curl -s $BASE/api/auth/me -H "Authorization: Bearer $ACCESS"
 
-# refresh rotates the pair — keep the NEW refresh token
-REFRESHED=$(curl -s -X POST $BASE/api/auth/refresh -H 'Content-Type: application/json' -d "{\"refreshToken\":\"$REFRESH\"}")
-NEW_REFRESH=$(node -pe "JSON.parse(process.argv[1]).refreshToken" "$REFRESHED")
+# refresh uses the HttpOnly refreshToken cookie and rotates it
+curl -s -b cookies.txt -c cookies.txt -X POST $BASE/api/auth/refresh
 
-curl -s -o /dev/null -w '%{http_code}\n' -X POST $BASE/api/auth/logout \
-  -H 'Content-Type: application/json' -d "{\"refreshToken\":\"$NEW_REFRESH\"}"   # 204
-curl -s -o /dev/null -w '%{http_code}\n' -X POST $BASE/api/auth/refresh \
-  -H 'Content-Type: application/json' -d "{\"refreshToken\":\"$NEW_REFRESH\"}"   # 401 (revoked)
+curl -s -o /dev/null -w '%{http_code}\n' -b cookies.txt -c cookies.txt -X POST $BASE/api/auth/logout  # 204
+curl -s -o /dev/null -w '%{http_code}\n' -b cookies.txt -X POST $BASE/api/auth/refresh             # 401 (revoked)
 ```
 
 Expected: `200` health/ready, `201` register, `200` login/me/refresh, `204` logout, `401` after logout.
@@ -102,7 +99,7 @@ node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'
 ```bash
 cp .env.example .env       # then fill JWT_SECRET, DATABASE_URL, DIRECT_URL
 bun db:local           # optional: local Postgres (embedded, no install)
-bun db:push            # create tables from prisma/schema.prisma
+bunx prisma migrate deploy  # apply committed migrations
 bun db:generate        # regenerate the Prisma client
 bun dev                # start API with --watch (index.js)
 bun devMode            # start dev server (server.js, asserts auth + R2 config)
@@ -130,6 +127,8 @@ Prisma schema: [`prisma/schema.prisma`](./../prisma/schema.prisma)
 | `bio` | text nullable | short bio |
 | `location`, `website`, `github`, `twitter` | varchar nullable | profile/social links |
 | `avatar_url` | varchar nullable | profile picture URL |
+| `cover_url` | varchar nullable | profile cover image URL |
+| `notifications_enabled` | boolean | notification preference, default true |
 | `role` | enum `Role` | `ADMIN` \| `MANAGER` \| `VIEWER` \| `AUTHOR`, default `AUTHOR` |
 | `is_active` | boolean | inactive accounts cannot log in or refresh |
 | `token_version` | int | incremented on security changes, revokes all sessions |
@@ -159,19 +158,21 @@ register/login
       │
       ├─► Authorization: Bearer <accessToken>   →  GET /api/auth/me
       │
-      └─► POST /api/auth/refresh { refreshToken }
+      └─► POST /api/auth/refresh   (HttpOnly refreshToken cookie)
                 │
                 ├─ valid   → old token revoked (rotated), new pair returned
                 ├─ revoked → reuse detected → ALL sessions revoked → 401
                 └─ expired → ALL sessions revoked → 401
-POST /api/auth/logout { refreshToken } → revoked (idempotent, 204)
+POST /api/auth/logout   (refreshToken cookie) → revoked (idempotent, 204)
 POST /api/auth/logout-all (auth) → revokes all sessions → new tokenVersion
 ```
 
 **Access token payload** (HS256, `issuer: devblog-auth`):
 ```json
-{ "role": "VIEWER", "email": "ana@kernel.test", "sub": "<user uuid>", "iat": 0, "exp": 0 }
+{ "kind": "user", "role": "AUTHOR", "email": "ana@kernel.test", "sub": "<user uuid>", "iat": 0, "exp": 0 }
 ```
+
+Refresh tokens are delivered only as the HttpOnly `refreshToken` cookie scoped to `/api/auth`; login/register/refresh responses return `{ user, accessToken, permissions }` (plus the `Set-Cookie` header).
 
 `requireAuth` middleware (`src/middleware/require-auth.js`) verifies signature, issuer and expiry, then re-checks the DB row (`is_active`, `token_version`, `locked_until`) and exposes the principal as `req.principal` (and the raw payload as `req.auth`).
 
@@ -213,15 +214,15 @@ curl -X POST http://localhost:3000/api/auth/register \
     "lastName": "Silva",
     "name": null,
     "handle": "ana",
-    "role": "VIEWER",
+    "role": "AUTHOR",
     "isActive": true,
     "createdAt": "2026-10-06T15:54:14.286Z"
   },
   "accessToken": "eyJhbGciOiJIUzI1NiIs...",
-  "refreshToken": "7q3Xk..."
+  "permissions": ["post:read", "post:write", "..."]
 }
 ```
-The `handle` is auto-generated from the email local part (uniqueified with a numeric suffix if needed). Errors: `409 CONFLICT` (email already registered), `400 VALIDATION_ERROR` (bad email/short password), `403 FORBIDDEN` when self-registration is disabled, `429 TOO_MANY_REQUESTS` (register tier).
+The `handle` is auto-generated from the email local part (uniqueified with a numeric suffix if needed). The refresh token is set as an HttpOnly cookie (`Set-Cookie: refreshToken=...; Path=/api/auth`). Errors: `409 CONFLICT` (email already registered), `400 VALIDATION_ERROR` (bad email/short password), `403 REGISTRATION_DISABLED` when self-registration is disabled, `429 TOO_MANY_REQUESTS` (register tier).
 
 ### POST `/api/auth/login`
 Body: `email`, `password`
@@ -232,8 +233,8 @@ curl -X POST http://localhost:3000/api/auth/login \
   -d '{"email":"ana@kernel.test","password":"secret-pass-1"}'
 ```
 
-`200 OK` — same shape as register (user + token pair). Refresh token is also set as an HttpOnly cookie.
-Errors: `401 UNAUTHORIZED` with the generic message `Invalid email or password` (returned for unknown email, wrong password, inactive account, or locked account alike — no user enumeration). `429 TOO_MANY_REQUESTS` (auth tier).
+`200 OK` — same shape as register (`user`, `accessToken`, `permissions`); the new refresh token is set as the HttpOnly `refreshToken` cookie.
+Errors: `401 UNAUTHORIZED` with the generic message `Invalid credentials, or the account is temporarily locked` / `Invalid email or password` (unknown email, wrong password, inactive account, or locked account alike — no user enumeration). `429 TOO_MANY_REQUESTS` (auth tier).
 
 ### GET `/api/auth/me`
 ```bash
@@ -242,29 +243,25 @@ curl http://localhost:3000/api/auth/me -H "Authorization: Bearer $ACCESS_TOKEN"
 
 `200 OK`
 ```json
-{ "user": { "id": "…", "email": "ana@kernel.test", "name": null, "handle": "ana", "role": "VIEWER", "isActive": true, "createdAt": "…" } }
+{ "user": { "id": "…", "email": "ana@kernel.test", "name": null, "handle": "ana", "role": "AUTHOR", "isActive": true, "createdAt": "…" }, "permissions": ["post:read", "..."] }
 ```
-Errors: `401` for missing header, malformed header, invalid/expired token, inactive account, or locked account. `429 TOO_MANY_REQUESTS` (session tier).
+Errors: `401` for missing header, malformed header, invalid/expired token, inactive account, or locked account. `429 TOO_MANY_REQUESTS` (route limit).
 
 ### POST `/api/auth/refresh`
-Body: `refreshToken` (or HttpOnly refresh cookie)
+Auth: HttpOnly `refreshToken` cookie only (no request body).
 
 ```bash
-curl -X POST http://localhost:3000/api/auth/refresh \
-  -H 'Content-Type: application/json' \
-  -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
+curl -X POST http://localhost:3000/api/auth/refresh -b cookies.txt -c cookies.txt
 ```
 
-`200 OK` — new access token **and** a new refresh token (rotation; the old refresh token is revoked in the same transaction).
-Errors: `400` missing field, `401` unknown/revoked/expired token. Revoked or expired tokens additionally revoke **all** active sessions of that user. `429 TOO_MANY_REQUESTS` (session tier).
+`200 OK` — new access token **and** a new refresh token (rotation; the old refresh token is revoked in the same transaction). The refresh token is set as the HttpOnly cookie.
+Errors: `401` missing/unknown/revoked/expired refresh cookie. Revoked or expired tokens additionally revoke **all** active sessions of that user. `429 TOO_MANY_REQUESTS` (route limit).
 
 ### POST `/api/auth/logout`
-Body: `refreshToken` (or HttpOnly refresh cookie)
+Auth: HttpOnly `refreshToken` cookie (no request body).
 
 ```bash
-curl -X POST http://localhost:3000/api/auth/logout \
-  -H 'Content-Type: application/json' \
-  -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
+curl -X POST http://localhost:3000/api/auth/logout -b cookies.txt -c cookies.txt
 ```
 
 `204 No Content` (idempotent — missing/invalid tokens still clear the cookie).
@@ -297,7 +294,8 @@ All auth errors use `{ error: { code, message, details? } }`.
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | bad email/password field |
 | 401 | `UNAUTHORIZED` | missing/expired bearer token; invalid email or password; inactive account; locked account; revoked/expired refresh token |
-| 403 | `FORBIDDEN` | self-registration disabled; missing permission (enforce mode) |
+| 403 | `REGISTRATION_DISABLED` | self-registration disabled |
+| 403 | `PERMISSION_DENIED` | missing permission (enforce mode) |
 | 409 | `CONFLICT` | email already registered |
 | 429 | `TOO_MANY_REQUESTS` | rate tier exceeded |
 
@@ -305,11 +303,14 @@ All auth errors use `{ error: { code, message, details? } }`.
 
 ## 6. Rate limiting (auth)
 
-| Tier | Window | Max | Used by |
-|---|---|---|---|
-| `registerLimiter` | 60 min | 5 | POST /auth/register |
-| `authLimiter` | 15 min | 10 | POST /auth/login |
-| `sessionLimiter` | 15 min | 60 | POST /auth/refresh, GET /auth/me |
+| Window | Max | Used by |
+|---|---|---|
+| 60 min | 5 | `POST /auth/register`, `POST /auth/forgot-password` |
+| 15 min | 10 | `POST /auth/login` (successful logins skipped) |
+| 60 min | 10 | `POST /auth/reset-password` |
+| 15 min | 60 | `POST /auth/refresh`, `POST /auth/logout` |
+| 15 min | 10 | `POST /auth/logout-all` |
+| 1 min | 120 | `GET /auth/me` |
 
 Keys are NAT-safe: authenticated users are keyed by `user:<sub>`; anonymous brute-force surfaces by `ip:<ip>:<email>`. In `NODE_ENV=test` tiers are bypassed unless `RATE_LIMIT_TESTING=1`.
 

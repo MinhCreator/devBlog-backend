@@ -66,6 +66,8 @@ Errors:
 - `401 UNAUTHORIZED` — missing/invalid token
 - `404 NOT_FOUND` — no user with that handle
 
+**Side effects:** the followed user is notified (`"New follower"`). Self-follows do not notify; if the followed user has `notificationsEnabled=false` no notification is created.
+
 ---
 
 ### DELETE `/api/profiles/:handle/follow` (auth)
@@ -101,5 +103,6 @@ Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 | `following` | int | Following count |
 | `joined` | string\|null | ISO timestamp |
 | `avatarUrl` | string\|null | Profile picture URL |
+| `notificationsEnabled` | boolean | Whether the user receives notifications (default true) |
 | `isFollowing` | boolean | Whether the viewing user follows this profile |
 | `recentPosts` | Post[] | Up to 6 recent published posts (see Posts API for Post shape) |

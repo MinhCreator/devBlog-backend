@@ -28,7 +28,7 @@ backend/
   prisma7.config.ts     Prisma config (datasource URL from DIRECT_URL)
   prisma/
     schema.prisma       Data model (single source of truth)
-    migrations/         SQL migrations (legacy WMS + devblog; prisma db push is the working path)
+    migrations/         SQL migrations (in sync with schema; prisma migrate deploy applies them)
     seed.js             Idempotent bootstrap + Kernel blog demo data
   src/
     app.js              createApp(): security headers, request context, pino http,
@@ -42,10 +42,10 @@ backend/
     authz/              policy (principalFromUser, principalFromStaff, can, requirePermission,
                         requireAnyPermission), permissions, roles, audit, scope
     auth/               router, service, token, validate (register/login/refresh/logout/
-                        me, request-access, invites, accept-invite, access-requests,
-                        forgot-password, reset-password, logout-all)
+                        me, forgot-password, reset-password, logout-all)
     users/              router (user list/get/patch, revoke sessions)
     audit/              router (audit event listing)
+    admin/              router (admin stats overview)
     notification/       router + index (notification listing, createNotification)
     posts/              router + service   (blog: list/get/me/create/patch/delete/reactions)
     tags/               router             (blog: tag list/get/search)
@@ -80,7 +80,8 @@ backend/
 - `bun build` — `prisma generate`
 - `bun test` — `NODE_ENV=test node --test tests/`
 - `bun db:generate` — `prisma generate`
-- `bun db:push` — `prisma db push` (apply schema to DB)
+- `bunx prisma migrate deploy` — apply committed migrations (recommended path)
+- `bun db:push` — `prisma db push` (dev-only schema sync)
 - `bun db:studio` — Prisma Studio
 - `bun db:local` — `node scripts/local-db.mjs` (embedded Postgres for local/dev)
 - `bun docGen` — `node ./src/swagger/swagger.js` (regenerate Swagger docs)
@@ -91,7 +92,7 @@ backend/
 
 Kept existing auth models intact; added Kernel blog models:
 
-- `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role` (ADMIN/MANAGER/VIEWER/AUTHOR, default AUTHOR), `isActive`, `tokenVersion`, **`lastLoginAt`**, **`failedLoginCount`**, **`lockedUntil`**, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, **`coverUrl`**, `createdAt`, `updatedAt`
+- `User` (+blog fields): `id`, `email`, `passwordHash`, `firstName`, `lastName`, `role` (ADMIN/MANAGER/VIEWER/AUTHOR, default AUTHOR), `isActive`, `tokenVersion`, **`lastLoginAt`**, **`failedLoginCount`**, **`lockedUntil`**, **`name`**, **`handle`** (`@unique`), **`bio`**, **`location`**, **`website`**, **`github`**, **`twitter`**, **`avatarUrl`**, **`coverUrl`**, **`notificationsEnabled`** (default true), `createdAt`, `updatedAt`
 - `Post`: `id`, `slug` (`@unique`), `title`, `dek?`, `body`, `coverSeed?`, `coverAlt?`, `status` (`PostStatus`: DRAFT|PUBLISHED), `publishedAt?`, `authorId → User`, `readMinutes`, `reactionCount`, `commentCount`, `isFeatured`, `isStaffPick`, `tags PostTag[]`, `comments Comment[]`, `reactions Reaction[]`, `createdAt`, `updatedAt`
 - `Tag`: `id`, `slug` (`@unique`), `label`, `description?`, `tone`, `posts PostTag[]`
 - `PostTag`: `postId`, `tagId` (`@@id([postId, tagId])`)
@@ -103,7 +104,7 @@ Kept existing auth models intact; added Kernel blog models:
 
 Auth models retained: `RefreshToken`, `PasswordResetToken`, `Invite`, `AccessRequest`, `AuditEvent`, `Notification`, `FileUpload`, `RateLimitCounter`.
 
-Migrations: `prisma/migrations/` contains legacy WMS tables plus `20261127062228_devblog`. The working path is `prisma db push` against `prisma/schema.prisma`; migrations are not currently in sync with the schema.
+Migrations: `prisma/migrations/` is in sync with `prisma/schema.prisma` (including the devblog models and cleanup of legacy WMS tables/columns/enums). Apply with `bunx prisma migrate deploy`; `bun db:push` remains available for local schema iteration.
 
 ## API (mounted under `/api` and `/api/v1`)
 
@@ -112,6 +113,7 @@ Auth (existing): `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/l
 
 Users (existing, all `requireAuth`): `GET /users`, `GET /users/:id`, `PATCH /users/me`, `PATCH /users/:id`, `POST /users/:id/revoke-sessions`
 Audit (existing, `requireAuth` + `audit:read`): `GET /audit`, `GET /audit/:id`
+Admin (`requireAuth` + `admin:read`, ADMIN only): `GET /admin/stats` — site counts (users by role/active, posts published/drafts, comments, discussions, tags)
 Notifications (existing, `requireAuth`): `GET /notifications`, `PATCH /notifications/:id/read`, `POST /notifications/mark-all-read`, `DELETE /notifications/:id`, `POST /notifications`
 Uploads (new, `requireAuth` + `upload:read`/`upload:write`): `POST /uploads/images/presign`, `POST /uploads/images/:id/confirm`, `GET /uploads/images`, `GET /uploads/images/:id/content`, `DELETE /uploads/images/:id`
 Blog (new):
@@ -155,7 +157,7 @@ Blog (new):
 
 Set `DATABASE_URL` (PostgreSQL, e.g. Supabase with pgbouncer: `?pgbouncer=true`) and `DIRECT_URL` in `.env`. Then:
 1. `bun db:generate`
-2. `bun db:push` (or run migrations in `prisma/migrations/`)
+2. `bunx prisma migrate deploy` (or `bun db:push` for local iteration)
 3. `bun db:studio` to inspect, or `SEED_DEMO_DATA=true` via seed for demo users/posts.
 
 The backend is gitignored by the root repo (`/backend`); changes here are tracked in the backend's own git context. Do not conflate with the Next.js frontend build/deploy.

@@ -52,7 +52,11 @@ const AUTHOR_PERMISSIONS = [
  * Read-only business visibility. A viewer is not an auditor: account lists,
  * audit logs, and settings stay out.
  */
-const VIEWER_EXCLUDED_READS = new Set([P.USER_READ, P.AUDIT_READ]);
+const VIEWER_EXCLUDED_READS = new Set([
+  P.USER_READ,
+  P.AUDIT_READ,
+  P.ADMIN_READ,
+]);
 const VIEWER_PERMISSIONS = [
   ...READ_PERMISSIONS.filter(
     (permission) => !VIEWER_EXCLUDED_READS.has(permission),

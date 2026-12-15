@@ -30,7 +30,7 @@ blog-backend/
 ├── prisma7.config.ts     # Prisma config (datasource URL from DIRECT_URL)
 ├── prisma/
 │   ├── schema.prisma     # Data model (single source of truth)
-│   ├── migrations/       # SQL migrations (legacy WMS + devblog; prisma db push is the working path)
+│   ├── migrations/       # SQL migrations (in sync with schema; prisma migrate deploy applies them)
 │   └── seed.js           # Idempotent bootstrap + Kernel blog demo data
 ├── src/
 │   ├── app.js            # createApp(): security headers, request context, pino http,
@@ -47,6 +47,7 @@ blog-backend/
 │   │                     # forgot-password, reset-password, logout-all)
 │   ├── users/            # router (user list/get/patch, revoke sessions)
 │   ├── audit/            # router (audit event listing)
+│   ├── admin/            # router (administration stats overview)
 │   ├── notification/     # router + index (notification listing, createNotification)
 │   ├── posts/            # router + service   (blog: list/get/me/create/patch/delete/reactions)
 │   ├── tags/             # router             (blog: tag list/get/search)
@@ -84,7 +85,8 @@ blog-backend/
 | `bun build` | `prisma generate` |
 | `bun test` | `NODE_ENV=test node --test tests/` |
 | `bun db:generate` | `prisma generate` |
-| `bun db:push` | `prisma db push` (apply schema to DB) |
+| `bunx prisma migrate deploy` | apply committed migrations (recommended) |
+| `bun db:push` | `prisma db push` (dev-only schema sync) |
 | `bun db:studio` | Prisma Studio |
 | `bun db:local` | `node scripts/local-db.mjs` (embedded Postgres for local/dev) |
 | `bun docGen` | `node ./src/swagger/swagger.js` (regenerate Swagger docs) |
@@ -107,8 +109,8 @@ node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toStri
 # 4. Start local Postgres (embedded, no Docker needed)
 bun db:local   # runs on :5432, keep this terminal open
 
-# 5. Push schema + seed (in another terminal)
-bun db:push
+# 5. Apply migrations + seed (in another terminal)
+bunx prisma migrate deploy
 bun seed       # creates admin + demo users/posts/tags if SEED_DEMO_DATA=true
 
 # 6. Start dev server
@@ -122,7 +124,7 @@ BASE=http://localhost:3000
 curl -s $BASE/health
 # {"status":"ok","uptime":...}
 
-curl -s -X POST $BASE/auth/register \
+curl -s -X POST $BASE/api/auth/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"demo@kernel.test","password":"secret-pass-1"}'
 # 201 with user + accessToken; refreshToken set as HttpOnly cookie on /api/auth
@@ -163,11 +165,11 @@ See `.env.example` for all rate-limit and R2 upload variables.
 ## Data Model (Prisma `prisma/schema.prisma`)
 
 ### Core Auth Models
-- **User** — email, passwordHash, role (`ADMIN`/`MANAGER`/`VIEWER`/`AUTHOR`, default `AUTHOR`), isActive, tokenVersion, lockedUntil, blog fields (name, handle, bio, location, website, github, twitter, avatarUrl, coverUrl)
+- **User** — email, passwordHash, role (`ADMIN`/`MANAGER`/`VIEWER`/`AUTHOR`, default `AUTHOR`), isActive, tokenVersion, lockedUntil, blog fields (name, handle, bio, location, website, github, twitter, avatarUrl, coverUrl, notificationsEnabled)
 - **RefreshToken** — tokenHash (SHA-256), userId, tokenVersion, expiresAt, revokedAt
 - **PasswordResetToken** — tokenHash, userId, expiresAt, usedAt
 - **Invite** — email, role, tokenHash, invitedById, expiresAt, acceptedAt
-- **AccessRequest** — email, name, reason, status, reviewedById, reviewedAt
+- **AccessRequest** — email, firstName, lastName, reason, status, reviewedById, reviewedAt
 
 ### Blog Models
 - **Post** — slug (@unique), title, dek, body, coverSeed, coverAlt, status (DRAFT/PUBLISHED), publishedAt, authorId, readMinutes, reactionCount, commentCount, isFeatured, isStaffPick, tags (PostTag[])
@@ -182,7 +184,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 ### System Models
 - **AuditEvent** — action, entityType, entityId, actorUserId, before/after (JSON), ip, userAgent, requestId
 - **Notification** — userId, title, detail, tone, read, action, entityType, entityId, link
-- **FileUpload** — purpose (POST_COVER/POST_IMAGE/AVATAR), entityType, entityId, mime, sizeBytes, storagePath (@unique → R2 key), status (PENDING/COMPLETED/FAILED/EXPIRED), expiresAt, uploaderId
+- **FileUpload** — purpose (POST_COVER/POST_IMAGE/AVATAR), entityType, entityId, mime, sizeBytes, storagePath (@unique → R2 key), status (PENDING/COMPLETED/FAILED/EXPIRED), expiresAt, uploadedById
 - **RateLimitCounter** — key, totalHits, resetAt
 
 ### Enums (Postgres-native)
@@ -199,13 +201,13 @@ See `.env.example` for all rate-limit and R2 upload variables.
 |--------|------|-------|-------------|
 | GET | `/health` | PUB | Liveness `{status, uptime}` |
 | GET | `/ready` | PUB | Readiness DB ping |
-| POST | `/auth/register` | PUB | Email+password → 201 user+pair · 409 dup · disabled by default |
-| POST | `/auth/login` | PUB | 200 user+pair · 401 generic (no user enumeration) |
+| POST | `/auth/register` | PUB | Email+password → 201 user+accessToken + refresh cookie · 409 dup · `403 REGISTRATION_DISABLED` by default |
+| POST | `/auth/login` | PUB | 200 user+accessToken + refresh cookie · 401 generic (no user enumeration) |
 | GET | `/auth/me` | BEARER | Returns user + permissions |
-| POST | `/auth/refresh` | PUB | Rotates pair · reuse burns family → 401 |
-| POST | `/auth/logout` | PUB | Idempotent |
+| POST | `/auth/refresh` | PUB | Rotates refresh cookie + accessToken · reuse burns family → 401 |
+| POST | `/auth/logout` | PUB | Revokes refresh cookie, idempotent, 204 |
 | POST | `/auth/forgot-password` | PUB | 202 accepted · reset link (demo only) |
-| POST | `/auth/reset-password` | PUB | {token, newPassword} → {status: OK} |
+| POST | `/auth/reset-password` | PUB | {token, password} → {status: OK} |
 | POST | `/auth/logout-all` | BEARER | Revoke all sessions, new tokenVersion |
 
 **Not implemented in current codebase:** `/auth/invites`, `/auth/accept-invite`, `/auth/request-access` — models exist in Prisma but are not wired in `src/auth/router.js`.
@@ -216,40 +218,40 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | GET | `/users` | PERM `user:read` | Paged list, filter by role/isActive/search |
 | GET | `/users/:id` | PERM `user:read` | User by id |
 | PATCH | `/users/me` | BEARER | Current user partial update |
-| PATCH | `/users/:id` | PERM `user:write` + owner/admin | Partial update (security change revokes sessions) |
+| PATCH | `/users/:id` | PERM `user:write` | Partial update (security change revokes sessions) |
 | POST | `/users/:id/revoke-sessions` | PERM `user:write` | Revoke all user sessions |
 
-### Posts (`requireAuth` + `post:write` for writes, BEARER for reads)
+### Posts (public reads; `requireAuth` + `post:write` for writes)
 | Method | Path | Guard | Description |
 |--------|------|-------|-------------|
-| GET | `/posts` | BEARER | `?tag ?author ?status ?sort=latest\|trending\|for-you ?page ?limit` → paged |
+| GET | `/posts` | PUB | `?tag ?author ?status ?sort=latest\|trending\|for-you ?page ?limit` → paged |
 | GET | `/posts/me` | BEARER | Author's own posts incl. drafts |
-| GET | `/posts/search` | BEARER | `?q ?tag ?sort ?page ?limit` → paged search |
-| GET | `/posts/:slug` | BEARER | Published post by slug |
-| GET | `/posts/trending/tags` | BEARER | `?limit` → trending tags |
-| GET | `/posts/trending/topics` | BEARER | `?limit` → trending topics |
-| GET | `/posts/trending/developers` | BEARER | `?limit` → popular developers |
-| GET | `/posts/trending/weekly` | BEARER | `?limit` → weekly highlights |
+| GET | `/posts/search` | PUB | `?q ?tag ?sort ?page ?limit` → paged search |
+| GET | `/posts/:slug` | PUB | Published post by slug |
+| GET | `/posts/trending/tags` | PUB | `?limit` → trending tags |
+| GET | `/posts/trending/topics` | PUB | `?limit` → trending topics |
+| GET | `/posts/trending/developers` | PUB | `?limit` → popular developers |
+| GET | `/posts/trending/weekly` | PUB | `?limit` → weekly highlights |
 | POST | `/posts` | PERM `post:write` | Create: title, body, dek?, coverSeed?, coverAlt?, readMinutes?, isFeatured?, isStaffPick?, status, tags[] |
 | PATCH | `/posts/:id` | PERM `post:write` + owner/admin | Partial update |
 | DELETE | `/posts/:id` | PERM `post:write` + owner/admin | Delete |
 | POST | `/posts/:id/reactions` | PERM `post:write` | `{type: LIKE\|LOVE}` toggle |
 
-### Tags (BEARER)
+### Tags (public reads)
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/tags` | `?page ?limit` → paged |
 | GET | `/tags/search` | `?q ?page ?limit` → search by slug/label/description |
 | GET | `/tags/:slug` | Tag by slug |
 
-### Comments (`requireAuth` + `comment:write` for writes, BEARER for reads)
+### Comments (public reads; `requireAuth` + `comment:write` for writes)
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/posts/:postId/comments` | `?page ?limit` → paged top-level + replies (25) |
 | POST | `/comments` | `{postId, body, parentId?}` → 201 |
 | POST | `/comments/:id/reactions` | `{type?: LIKE\|LOVE}` toggle |
 
-### Discussions (BEARER for reads, `discussion:write` for writes)
+### Discussions (public reads; `requireAuth` + `discussion:write` for writes)
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/discussions` | `?tag ?answered ?page ?limit` → paged |
@@ -258,7 +260,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | POST | `/discussions` | `{title, tagSlugs[]}` → 201 |
 | POST | `/discussions/:id/replies` | `{body}` → 201 |
 
-### Profiles (BEARER for reads, `profile:write` for follow/unfollow)
+### Profiles (public reads; `requireAuth` + `profile:write` for follow/unfollow)
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/profiles/search` | `?q ?page ?limit` → search by handle/name/bio |
@@ -271,6 +273,11 @@ See `.env.example` for all rate-limit and R2 upload variables.
 |--------|------|-------------|
 | GET | `/audit` | Admin sees all; others see own events only |
 | GET | `/audit/:id` | Admin or actor only |
+
+### Administration (`requireAuth` + `admin:read`, ADMIN only)
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/admin/stats` | Site counts: users total/active/by role, posts published/drafts/total, comments, discussions, tags |
 
 ### Notifications (`requireAuth` + `notification:read`/`notification:write`)
 | Method | Path | Description |
@@ -295,7 +302,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 ## Auth & Security
 
 - **Access token**: JWT (HS256), 15m TTL, payload `{ kind, role, email, tokenVersion, sub, iat, exp }`, issuer `devblog-auth`, sent as `Authorization: Bearer <token>`
-- **Refresh token**: Opaque 48-byte base64url, SHA-256 stored in DB, 7d TTL, HttpOnly cookie on `/api/auth` (SameSite=lax, Secure in production)
+- **Refresh token**: Opaque 48-byte base64url, SHA-256 stored in DB, 7d TTL, HttpOnly `refreshToken` cookie scoped to `/api/auth` (SameSite=lax, Secure in production); never returned in response bodies
 - **Rotation**: `/auth/refresh` revokes old token atomically in same transaction; reuse of a revoked/expired token revokes **all** user sessions → 401
 - **Lockout**: 5 failed logins → 15min lock (`AUTH_MAX_FAILED_LOGINS`, `AUTH_LOCK_MINUTES`)
 - **No user enumeration**: Unknown email, wrong password, inactive account all return `401 Invalid email or password`
@@ -310,6 +317,8 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | `sessionLimiter` | 15m | 60 | `/auth/refresh`, `/auth/logout`, `/auth/reset-password` |
 | `readLimiter` | 1m | 120 | All GET list/detail endpoints |
 | `writeLimiter` | 1m | 60 | All POST/PATCH/DELETE blog endpoints |
+| `txnWriteLimiter` | 1m | 120 | Transactional write endpoints that opt in |
+| `heavyLimiter` | 1m | 30 | Heavy endpoints that opt in |
 | `globalLimiter` | 15m | 1000 | All requests (except /health, /api-docs) |
 
 Keyed by authenticated `user:<sub>` or IP+email (NAT-safe). Draft-8 `RateLimit-*` headers on responses.
@@ -332,7 +341,8 @@ All errors return JSON:
 | 400 | `VALIDATION_ERROR` | missing field, bad UUID/enum, empty title/body, P2003 FK |
 | 400 | `INVALID_JSON` | malformed body |
 | 401 | `UNAUTHORIZED` | no/malformed/expired bearer · bad login · revoked refresh |
-| 403 | `FORBIDDEN` | VIEWER on write routes · editing another user's post · missing permission |
+| 403 | `FORBIDDEN` | editing another user's post · self-deactivation · ownership violations |
+| 403 | `PERMISSION_DENIED` | missing permission from `requirePermission` |
 | 404 | `NOT_FOUND` | unknown id/route · P2025 |
 | 409 | `CONFLICT` | dup email, handle, slug · P2002 |
 | 410 | `UPLOAD_EXPIRED` | presigned URL expired |
@@ -355,7 +365,7 @@ node --test tests/auth.test.js
 node --test --test-name-pattern="logout" tests/
 ```
 
-**Harness** (`tests/helpers/db.js`): Boots embedded PG on `5600+pid%300` → sets env → `prisma db push` → dynamic `import()` app **after** env. One DB per file. Always `$disconnect + stop()` in `after()`.
+**Harness** (`tests/helpers/db.js`): Boots embedded PG on `5600+pid%300` → sets env → `npx prisma migrate deploy` → dynamic `import()` app **after** env. One DB per file. Always `$disconnect + stop()` in `after()`.
 
 ## Deployment
 
@@ -368,7 +378,7 @@ node --test --test-name-pattern="logout" tests/
 ```bash
 bun install
 bun db:generate
-bun db:push     # once per deploy, before traffic
+bunx prisma migrate deploy     # once per deploy, before traffic
 bun start       # node server.js
 ```
 
@@ -398,9 +408,9 @@ bun docGen
 
 ## Frontend Integration
 
-The separate Next.js 16 frontend (`../dev-blog`) consumes this API via `NEXT_PUBLIC_API_URL` (default `http://localhost:3000/api`). It uses a Zod-validated fetch client in `src/lib/api.ts` with single-flight refresh on concurrent 401s.
+The separate Next.js 16 frontend (`../dev-blog`) calls this API through its same-origin `/api/proxy/*` route, which forwards to server-only `BACKEND_URL` (default `http://localhost:3000/api`). It uses a fetch client in `src/lib/api.ts` (Zod schemas for response types) with the access token stored in `localStorage` under `devblog_access_token` and sent as `Authorization: Bearer`.
 
-Blog calls are identical: `apiFetch<T>("/api/posts", …)` with the paged envelope `{data, meta:{total,page,limit,pages}}`.
+List calls return the paged envelope `{data, meta:{total,page,limit,pages}}`.
 
 ## License
 

@@ -25,8 +25,8 @@ Prisma models: `FileUpload`, `FileUploadStatus`, `ImagePurpose` ([`prisma/schema
 ## 1. Setup
 
 ```bash
-bun db:generate         # regenerate the Prisma client for FileUpload
-bun db:push             # sync the schema (creates file_uploads)
+bun db:generate               # regenerate the Prisma client for FileUpload
+bunx prisma migrate deploy    # apply committed migrations (creates file_uploads)
 ```
 
 R2 credentials come from the Cloudflare dashboard: **R2 → Manage R2 API Tokens → create a token with "Object Read & Write"** for the bucket. R2's S3 API endpoint is `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`.
@@ -174,8 +174,8 @@ before(async () => {
   process.env.R2_ENDPOINT = stub.endpoint;      // must precede src imports
   process.env.R2_ACCESS_KEY_ID = "test-access-key";
   process.env.R2_SECRET_ACCESS_KEY = "test-secret-key";
-  process.env.R2_BUCKET_NAME = "wms-test";
-  // then startTestDatabase() + dynamic import of src/app.js
+  process.env.R2_BUCKET_NAME = "devblog-test";
+  // then startTestDatabase() (runs prisma migrate deploy) + dynamic import of src/app.js
 });
 ```
 

@@ -3,7 +3,7 @@
 Blog posts — create, read, update, delete, and react to articles in the Kernel community. Mounted at `/api/posts` (`src/posts/`, wired in `src/app.js`). Base URL: `http://localhost:3000` (start the server with `bun dev`).
 
 - **Reads are public** (no auth required) for listing and viewing published posts.
-- **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`).
+- **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`) and the `post:write` permission.
 - Post authors can edit/delete their own posts; `ADMIN` can edit/delete any post.
 - Drafts are only visible to their author (via `GET /api/posts/me`) and `ADMIN`.
 - Rate tiers: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for POST/PATCH/DELETE.
@@ -173,6 +173,8 @@ curl -s -X POST "$BASE/api/posts/<post-id>/reactions" -H "Authorization: Bearer 
 
 Errors: `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 
+**Side effects:** when a reaction is added or updated, the post author is notified (`"Reaction on your post"` / `"New reaction on your post"`). Self-reactions do not notify; if the author has `notificationsEnabled=false` no notification is created.
+
 ---
 
 ### GET `/api/posts/trending/tags`
@@ -244,7 +246,7 @@ Response: `{ data: [Highlight, …] }`
 | `id` | string | UUID |
 | `name` | string\|null | Display name |
 | `handle` | string\|null | Blog handle |
-| `role` | string | `ADMIN`\|`MANAGER`\|`VIEWER` |
+| `role` | string | `ADMIN`\|`MANAGER`\|`VIEWER`\|`AUTHOR` |
 | `bio` | string\|null | |
 | `location` | string\|null | |
 | `links` | object | `{ github, website, twitter }` |
@@ -252,3 +254,4 @@ Response: `{ data: [Highlight, …] }`
 | `following` | int | Following count |
 | `joined` | string\|null | ISO timestamp |
 | `avatarUrl` | string\|null | |
+| `notificationsEnabled` | boolean | Whether the user receives notifications (default true) |

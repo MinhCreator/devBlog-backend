@@ -106,6 +106,17 @@ test("user and audit administration is restricted to admin and managers", async 
   assert.equal((await call("get", "/api/audit", "VIEWER")).status, 403);
 });
 
+test("administration stats are restricted to admins", async () => {
+  const res = await call("get", "/api/admin/stats", "ADMIN");
+  assert.equal(res.status, 200);
+  assert.equal(res.body.users.total, 3);
+  assert.equal(res.body.users.byRole.ADMIN, 1);
+  assert.equal(res.body.posts.total, 0);
+
+  assert.equal((await call("get", "/api/admin/stats", "MANAGER")).status, 403);
+  assert.equal((await call("get", "/api/admin/stats", "VIEWER")).status, 403);
+});
+
 test("anonymous requests are rejected before permission checks", async () => {
   const res = await request(app).post("/api/users").send({});
   assert.equal(res.status, 401);

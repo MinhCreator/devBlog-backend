@@ -27,6 +27,8 @@ export const PERMISSIONS = Object.freeze({
 
   NOTIFICATION_READ: "notification:read",
   NOTIFICATION_WRITE: "notification:write",
+
+  ADMIN_READ: "admin:read",
 });
 
 export const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));

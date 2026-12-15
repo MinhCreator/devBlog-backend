@@ -199,10 +199,10 @@ footer{max-width:1180px;margin:0 auto;padding:0 1rem 3rem;color:var(--ink2);font
 node -e "console.log('JWT_SECRET='+require('node:crypto').randomBytes(48).toString('base64url'))" &gt;&gt; .env
 bun install
 bun db:local     # :5432, keep running
-bun db:push      # create 15 tables
+bunx prisma migrate deploy   # apply committed migrations
 bun dev          # :3000</pre><button class="copy" data-copy="bootPre">copy</button></div>
-      <div><h3>Smoke (one shell)</h3><pre id="smokePre">BASE=http://localhost:3000
-curl -s $BASE/health
+      <div><h3>Smoke (one shell)</h3><pre id="smokePre">BASE=http://localhost:3000/api
+curl -s http://localhost:3000/health
 # register → login → me → refresh → logout
 curl -s -X POST $BASE/auth/register \
  -H 'Content-Type: application/json' \
@@ -345,21 +345,22 @@ curl -s -X POST $BASE/auth/register \
     <div class="cols">
       <div><h3>Token flow</h3><pre>register / login
   ▼  bcrypt verify
-{ access JWT 15m, refresh opaque 7d }
+{ user, accessToken (JWT 15m), permissions } + refresh cookie (opaque 7d)
   ├─► Bearer &lt;access&gt; → /me, /api/posts, /api/comments…
-  └─► POST /auth/refresh {refresh}
-        valid   → rotate, new pair
+  └─► POST /auth/refresh   (HttpOnly refreshToken cookie)
+        valid   → rotate cookie + access token
         revoked → REUSE → revoke ALL → 401
         expired → revoke ALL → 401
-POST /auth/logout → 204 (idempotent)</pre></div>
+POST /auth/logout   (refreshToken cookie) → 204 (idempotent)</pre></div>
       <div><h3>Payload &amp; storage</h3><pre>{
+  "kind": "user",
   "sub": "&lt;user uuid&gt;",
   "email": "ana@kernel.test",
-  "role": "MANAGER",
+  "role": "AUTHOR",
   "tokenVersion": 1,
   "iss": "devblog-auth"
 }</pre>
-      <div class="callout">Access in <strong>memory only</strong>; refresh in HttpOnly cookie (path /api/auth). Boot: refresh once → <span class="mono">GET /auth/me</span>. 401 → clear + <span class="mono">/auth/login</span>. Hardened: <span class="mono">SameSite=Strict</span>, Secure in production.</div></div>
+      <div class="callout">Refresh token is delivered only as an HttpOnly cookie (path /api/auth), never in JSON bodies. Frontend stores the access token in <span class="mono">localStorage</span> (<span class="mono">devblog_access_token</span>) and sends it as Bearer.</div></div>
     </div>
     <div class="callout warn" style="margin-top:.8rem"><strong>No user enumeration:</strong> unknown email, wrong password and inactive account all return <span class="mono">401 Invalid email or password</span>. Refresh hashes are SHA-256 — a DB leak is not a token lease. Self-registration disabled by default (<span class="mono">ALLOW_SELF_REGISTRATION=false</span>).</div>
     <div class="callout" style="margin-top:.8rem"><strong>Routes not in current codebase:</strong> <span class="mono">POST /auth/invites</span>, <span class="mono">POST /auth/accept-invite</span>, <span class="mono">POST /auth/request-access</span>, <span class="mono">POST /auth/staff-login</span> — these are documented but not implemented.</div>
@@ -374,7 +375,8 @@ POST /auth/logout → 204 (idempotent)</pre></div>
       <tr><td><code>400</code></td><td><code>VALIDATION_ERROR</code></td><td>missing field, bad UUID/enum, empty title/body, P2003 FK</td></tr>
       <tr><td><code>400</code></td><td><code>INVALID_JSON</code></td><td>malformed body</td></tr>
       <tr><td><code>401</code></td><td><code>UNAUTHORIZED</code></td><td>no/malformed/expired bearer · bad login · revoked refresh</td></tr>
-      <tr><td><code>403</code></td><td><code>FORBIDDEN</code></td><td>VIEWER on write routes · editing another user's post · missing permission</td></tr>
+      <tr><td><code>403</code></td><td><code>FORBIDDEN</code></td><td>editing another user's post · self-deactivation · ownership violations</td></tr>
+      <tr><td><code>403</code></td><td><code>PERMISSION_DENIED</code></td><td>role lacks the required permission (<span class="mono">requirePermission</span>)</td></tr>
       <tr><td><code>404</code></td><td><code>NOT_FOUND</code></td><td>unknown id/route · P2025</td></tr>
       <tr><td><code>409</code></td><td><code>CONFLICT</code></td><td>dup email, handle, slug · P2002</td></tr>
       <tr><td><code>410</code></td><td><code>UPLOAD_EXPIRED</code></td><td>presigned URL expired</td></tr>
@@ -387,7 +389,7 @@ POST /auth/logout → 204 (idempotent)</pre></div>
       <div><pre>bun test                          # all of tests/
 node --test tests/auth.test.js   # one file
 node --test --test-name-pattern="logout" tests/</pre></div>
-      <div class="callout">Harness (<span class="mono">tests/helpers/db.js</span>): boot PG on <span class="mono">5600+pid%300</span> → set env → <span class="mono">prisma db push</span> → dynamic <span class="mono">import()</span> app <em>after</em> env. One DB per file. Always <span class="mono">$disconnect + stop()</span> in <span class="mono">after()</span>. Auth matrix: login failure → 401 generic, refresh reuse → family revoked → 401.</div>
+      <div class="callout">Harness (<span class="mono">tests/helpers/db.js</span>): boot PG on <span class="mono">5600+pid%300</span> → set env → <span class="mono">npx prisma migrate deploy</span> → dynamic <span class="mono">import()</span> app <em>after</em> env. One DB per file. Always <span class="mono">$disconnect + stop()</span> in <span class="mono">after()</span>. Auth matrix: login failure → 401 generic, refresh reuse → family revoked → 401.</div>
     </div>
   </div>
 </section>
@@ -399,7 +401,7 @@ node --test --test-name-pattern="logout" tests/</pre></div>
     <div class="cols">
       <div><h3>Release steps</h3><pre>bun install
 bun db:generate
-bun db:push     # once per deploy, before traffic
+bunx prisma migrate deploy     # once per deploy, before traffic
 bun start       # node server.js (pm2 / systemd / docker)</pre>
       <div class="callout okk">Graceful: SIGINT/SIGTERM drains, disconnects Prisma, 10s hard timeout — safe for <span class="mono">pm2 reload</span> and rolling restarts.</div></div>
       <div><h3>Gap list → roadmap (arch §5)</h3>
@@ -408,13 +410,13 @@ bun start       # node server.js (pm2 / systemd / docker)</pre>
           <tr><td>Scoping</td><td>no row-level scoping yet</td><td>scope by <span class="mono">req.auth</span> + PG RLS</td></tr>
           <tr><td>Throttle</td><td>global + per-route tiers</td><td>tune per-env via <span class="mono">RATE_LIMIT_*</span>; shared store for multi-replica</td></tr>
           <tr><td>Audit</td><td>mutation audit on writes</td><td><span class="mono">auth_events</span> table</td></tr>
-          <tr><td>Migrations</td><td><span class="mono">db push</span></td><td><span class="mono">migrate deploy</span> pre-shared-DB</td></tr>
+          <tr><td>Migrations</td><td><span class="mono">migrations synced; migrate deploy</span></td><td><span class="mono">db push</span> for local iteration</td></tr>
           <tr><td>Tests</td><td>auth + rate-limit + upload</td><td>add posts/tags/comments/discussions/profiles coverage</td></tr>
         </tbody></table></div>
       </div>
     </div>
     <h3>Frontend handshake (auth.md §9)</h3>
-    <p style="font-size:.9rem;max-width:90ch">Reuse the <span class="mono">apiFetch</span> client — blog calls are identical: <span class="mono">apiFetch&lt;T&gt;("/api/posts",…)</span> with the paged envelope. Single-flight refresh shares one <span class="mono">POST /auth/refresh</span> across concurrent 401s, then retries once.</p>
+    <p style="font-size:.9rem;max-width:90ch">Frontend calls the same-origin <span class="mono">/api/proxy/*</span> route, which forwards to server-only <span class="mono">BACKEND_URL</span> (default <span class="mono">http://localhost:3000/api</span>), via <span class="mono">src/lib/api.ts</span> with the paged envelope. Access token lives in <span class="mono">localStorage</span> (<span class="mono">devblog_access_token</span>) and is sent as Bearer; refresh uses the HttpOnly cookie.</p>
   </div>
 </section>
 
@@ -493,11 +495,11 @@ var TABLES=[
  ['discussion_reply','id · discussionId → discussions · authorId → users · body'],
  ['refresh_tokens','token_hash SHA-256 (@unique) · userId → users · expiry · revoked_at · cascade on user'],
  ['password_reset_tokens','token_hash (@unique) · userId → users · expiry'],
- ['invites','token (@unique) · email · inviterId → users · expiry · accepted_at'],
- ['access_requests','id · email · message? · status · decided_by? → users · decided_at'],
- ['audit_events','id · action · entityType · entityId · actorId? → users · before · after · createdAt'],
- ['notifications','id · userId → users · type · read · createdAt'],
- ['file_uploads','id · purpose · contentType · sizeBytes · storagePath (@unique → R2 key) · status PENDING|COMPLETED|FAILED|EXPIRED · expiresAt · uploaderId → users']
+ ['invites','id · email · role · tokenHash (@unique) · invitedById? → users · expiresAt · acceptedAt · createdAt'],
+ ['access_requests','id · email (@unique) · firstName? · lastName? · reason? · status · reviewedById? → users · reviewedAt? · createdAt'],
+ ['audit_events','id · actorUserId? → users · action · entityType · entityId? · before · after · ip · userAgent · requestId · createdAt'],
+ ['notifications','id · userId → users · title · detail? · tone · read · action? · entityType? · entityId? · link? · createdAt'],
+ ['file_uploads','id · uploadedById → users · purpose · entityType · entityId · mime · sizeBytes · width · height · storagePath (@unique → R2 key) · publicUrl · status PENDING|COMPLETED|FAILED|EXPIRED · expiresAt · confirmedAt']
 ];
 document.getElementById('tableBody').innerHTML=TABLES.map(function(r){return '<tr><td><code>'+r[0]+'</code></td><td>'+r[1]+'</td></tr>'}).join('');
 
@@ -507,14 +509,14 @@ var EPS=[
  ['auth','POST','/auth/register','email+password(8–128)→201 user+pair · 409 dup · disabled by default','curl -X POST $BASE/auth/register -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test","password":"secret-pass-1"}\''],
  ['auth','POST','/auth/login','→200 user+pair · 401 generic either way','curl -X POST $BASE/auth/login -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test","password":"secret-pass-1"}\''],
  ['auth','GET','/auth/me','needs Bearer → {user}','curl $BASE/auth/me -H "Authorization: Bearer $ACCESS"'],
- ['auth','POST','/auth/refresh','{refreshToken}→rotated pair · reuse burns family→401','curl -X POST $BASE/auth/refresh -H \'Content-Type: application/json\' -d \'{"refreshToken":"$REFRESH"}\''],
- ['auth','POST','/auth/logout','{refreshToken}→204 idempotent','curl -X POST $BASE/auth/logout -H \'Content-Type: application/json\' -d \'{"refreshToken":"$REFRESH"}\''],
+ ['auth','POST','/auth/refresh','refresh cookie→rotated pair · reuse burns family→401','curl -X POST $BASE/auth/refresh -b cookies.txt -c cookies.txt'],
+ ['auth','POST','/auth/logout','refresh cookie→204 idempotent','curl -X POST $BASE/auth/logout -b cookies.txt -c cookies.txt'],
  ['auth','POST','/auth/forgot-password','→202 ACCEPTED · reset link (demo only)','curl -X POST $BASE/auth/forgot-password -H \'Content-Type: application/json\' -d \'{"email":"ana@kernel.test"}\''],
- ['auth','POST','/auth/reset-password','{token,newPassword}→{status:OK}','curl -X POST $BASE/auth/reset-password -H \'Content-Type: application/json\' -d \'{"token":"$TOKEN","newPassword":"new-pass-1"}\''],
+ ['auth','POST','/auth/reset-password','{token,password}→{status:OK}','curl -X POST $BASE/auth/reset-password -H \'Content-Type: application/json\' -d \'{"token":"$TOKEN","password":"new-pass-1"}\''],
  ['auth','POST','/auth/logout-all','auth → revoke all sessions, new tokenVersion','curl -X POST $BASE/auth/logout-all -H "Authorization: Bearer $ACCESS"'],
  ['users','GET','/users','auth + user:read → paged list','curl "$BASE/users?page=1&limit=20" -H "Authorization: Bearer $ACCESS"'],
  ['users','GET','/users/:id','auth + user:read → user by id','curl $BASE/users/ID -H "Authorization: Bearer $ACCESS"'],
- ['users','PATCH','/users/:id','auth + user:write, owner or ADMIN → partial update','curl -X PATCH $BASE/users/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"bio":"Kernel contributor"}\''],
+ ['users','PATCH','/users/:id','auth + user:write → partial update','curl -X PATCH $BASE/users/ID -H "Authorization: Bearer $ACCESS" -H \'Content-Type: application/json\' -d \'{"bio":"Kernel contributor"}\''],
  ['users','PATCH','/users/me','auth → current user partial update','curl -X PATCH $BASE/users/me -H "Authorization: Bearer $ACCESS"'],
  ['users','POST','/users/:id/revoke-sessions','auth + user:write → revoke all user sessions','curl -X POST $BASE/users/ID/revoke-sessions -H "Authorization: Bearer $ACCESS"'],
  ['posts','GET','/posts','public · ?tag ?author ?status ?sort=latest|trending|for-you ?page ?limit → paged','curl "$BASE/posts?tag=kernel&page=1&limit=20"'],
@@ -546,6 +548,7 @@ var EPS=[
  ['profiles','DELETE','/profiles/:handle/follow','auth + profile:write → 204 unfollow','curl -X DELETE $BASE/profiles/ana/follow -H "Authorization: Bearer $ACCESS"'],
  ['audit','GET','/audit','auth + audit:read → admin all, user own events','curl $BASE/audit -H "Authorization: Bearer $ACCESS"'],
  ['audit','GET','/audit/:id','auth + audit:read → admin or actor','curl $BASE/audit/ID -H "Authorization: Bearer $ACCESS"'],
+ ['admin','GET','/admin/stats','auth + admin:read (ADMIN only) → site counts','curl $BASE/admin/stats -H "Authorization: Bearer $ACCESS"'],
  ['notification','GET','/notifications','auth + notification:read → user notifications','curl $BASE/notifications -H "Authorization: Bearer $ACCESS"'],
  ['notification','PATCH','/notifications/:id/read','auth + notification:write → mark read','curl -X PATCH $BASE/notifications/ID/read -H "Authorization: Bearer $ACCESS"'],
  ['notification','POST','/notifications/mark-all-read','auth + notification:write → mark all read','curl -X POST $BASE/notifications/mark-all-read -H "Authorization: Bearer $ACCESS"'],

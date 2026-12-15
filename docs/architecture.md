@@ -59,6 +59,7 @@ Health/ready are mounted on the app directly (not under `/api`):
 | Auth validate | `src/auth/validate.js` | payload validation for register/login/reset |
 | Users router | `src/users/router.js` | list/get/patch user, revoke sessions (`user:read`, `user:write`) |
 | Audit router | `src/audit/router.js` | list/get audit events (`audit:read`) |
+| Admin router | `src/admin/router.js` | administration overview counts (`admin:read`, ADMIN only) |
 | Notifications | `src/notification/router.js` + `index.js` | list/mark-read/delete/create notifications (`notification:read|write`) |
 | Posts router | `src/posts/router.js` | list/search/get/me/create/patch/delete/reactions/trending |
 | Posts service | `src/posts/service.js` | business logic: slug generation, full-text search, trending helpers |
@@ -71,7 +72,7 @@ Health/ready are mounted on the app directly (not under `/api`):
 | Upload service | `src/upload/service.js` | intent validation, magic-byte enforcement, sweep expired uploads |
 | Upload storage | `src/upload/storage.js` | R2 S3 client, presigned PUT/GET URLs, head/get/delete object |
 | Authz policy | `src/authz/policy.js` | principals, `can`/`canAny`/`canAll`, `requirePermission`, `requireAnyPermission` |
-| Authz roles | `src/authz/roles.js` | `SECURITY_ROLES` (ADMIN/MANAGER/VIEWER), permission catalog |
+| Authz roles | `src/authz/roles.js` | `SECURITY_ROLES` (ADMIN/MANAGER/VIEWER/AUTHOR), permission catalog |
 | Authz permissions | `src/authz/permissions.js` | `PERMISSIONS` (`domain:action` strings) |
 | Authz audit | `src/authz/audit.js` | `recordAudit`, `safeAudit` (append-only `AuditEvent`) |
 | Authz scope | `src/authz/scope.js` | UUID validation |
@@ -93,7 +94,7 @@ Health/ready are mounted on the app directly (not under `/api`):
 All IDs are UUID (`@db.Uuid`); `createdAt`/`updatedAt` use `@map("created_at")`/`@updatedAt`.
 
 **Identity & auth**
-- `User` — `id`, `email`(@unique), `passwordHash`, `firstName`, `lastName`, `role` (ADMIN\|MANAGER\|VIEWER\|AUTHOR, default AUTHOR), `isActive`, `tokenVersion`, `lastLoginAt`, `failedLoginCount`, `lockedUntil`, plus blog fields `name`, `handle`(@unique), `bio`, `location`, `website`, `github`, `twitter`, `avatarUrl`, `coverUrl`.
+- `User` — `id`, `email`(@unique), `passwordHash`, `firstName`, `lastName`, `role` (ADMIN\|MANAGER\|VIEWER\|AUTHOR, default AUTHOR), `isActive`, `tokenVersion`, `lastLoginAt`, `failedLoginCount`, `lockedUntil`, plus blog fields `name`, `handle`(@unique), `bio`, `location`, `website`, `github`, `twitter`, `avatarUrl`, `coverUrl`, `notificationsEnabled` (default true).
 - `RefreshToken` — hashed token, `userId` FK cascade, `tokenVersion`, `expiresAt`, `revokedAt`.
 - `PasswordResetToken` — hashed token, `userId`, `expiresAt`, `usedAt`.
 - `Invite` — `email`, `role`, `tokenHash`, `invitedById`, `expiresAt`, `acceptedAt`.
@@ -134,7 +135,7 @@ All IDs are UUID (`@db.Uuid`); `createdAt`/`updatedAt` use `@map("created_at")`/
 `requireAuth` → `requirePermission("upload:write")` → validate intent (purpose, contentType, sizeBytes) → assert entity access (POST/PROFILE) → sweep expired uploads → create PENDING `FileUpload` → return presigned PUT URL + required headers. Client PUTs bytes directly to R2, then `POST /api/uploads/images/:id/confirm` runs HEAD + magic-byte + size/mime checks before marking `COMPLETED`.
 
 **Auth session**
-`register/login` → bcrypt → `{ accessToken (JWT, issuer `devblog-auth`, TTL `JWT_ACCESS_TTL`), refreshToken (opaque 7d, SHA-256 stored, HttpOnly cookie) }`. `requireAuth` verifies the bearer on every authenticated call and re-checks DB `isActive`/`tokenVersion`/`lockedUntil`. `refresh` rotates the pair; reuse of a revoked/expired refresh token revokes all sessions for that user.
+`register/login` → bcrypt → `{ user, accessToken (JWT, issuer `devblog-auth`, TTL `JWT_ACCESS_TTL`), permissions }` plus an opaque 7d refresh token (SHA-256 stored) set only as the HttpOnly `refreshToken` cookie. `requireAuth` verifies the bearer on every authenticated call and re-checks DB `isActive`/`tokenVersion`/`lockedUntil`. `refresh` reads the cookie and rotates it; reuse of a revoked/expired refresh token revokes all sessions for that user.
 
 ---
 
@@ -145,7 +146,7 @@ All IDs are UUID (`@db.Uuid`); `createdAt`/`updatedAt` use `@map("created_at")`/
 | RBAC / authorization | `requirePermission(permission)` guards routes; `ADMIN` bypasses all checks; `requireAuth` re-validates `isActive`/`tokenVersion`/lockout every request; `AUTHZ_MODE=enforce` denies, `log` shadows |
 | Rate limiting | Named tiers (global 1000/15min + read/write/auth/session/txn-write/heavy/register); NAT-safe keys (`user:<sub>` authenticated, `ip:<ip>:<email>` anonymous); draft-8 headers; shared Postgres store by default (memory in tests) |
 | Audit | `AuditEvent` rows via `mutationAudit` middleware (safety net) + domain-specific `recordAudit` calls in handlers |
-| Migrations | `prisma db push` for fast iteration; Prisma 7 config in `prisma7.config.ts` (`DIRECT_URL`) |
+| Migrations | `prisma/migrations/` is in sync with `prisma/schema.prisma`; apply with `bunx prisma migrate deploy`. Prisma 7 config in `prisma7.config.ts` (`DIRECT_URL`); `bun db:push` remains for local iteration |
 | Tests | `bun test` — auth, authz, rate-limit, upload suites against ephemeral embedded Postgres (`embedded-postgres`) |
 | API docs | `bun run docGen` regenerates static `swagger-output.json` from `#swagger` annotations; the generated JSON is a static artifact, not served by the Express app (`/api-docs` is not mounted) |
 
@@ -155,7 +156,7 @@ All IDs are UUID (`@db.Uuid`); `createdAt`/`updatedAt` use `@map("created_at")`/
 
 - Setup & env vars: see `docs/auth.md` §1 (same process, same database, same bearer tokens).
 - Deploy: `master` is the production branch. Feature/test/bug-fix branches should be created from `master` and merged back only after careful testing. Production domain: `https://dev-blog-backend-topaz.vercel.app/`.
-- Frontend consumes `NEXT_PUBLIC_API_URL` (default `http://localhost:3000/api`) via the Zod-validated fetch client in `src/lib/api.ts`; auth token stored in `localStorage` under `devblog_access_token`, sent as `Authorization: Bearer`.
+- Frontend calls the same-origin `/api/proxy/*` route, which forwards to server-only `BACKEND_URL` (default `http://localhost:3000/api`), via the fetch client in `src/lib/api.ts`; access token stored in `localStorage` under `devblog_access_token`, sent as `Authorization: Bearer`.
 - Image uploads use the two-phase presign flow of `docs/upload.md` (mounted at `/api/uploads`).
 - Add new routes: annotate handlers with `#swagger.tags = ['Blog - <Domain>']`, then `bun run docGen`.
 - Branch convention: `<new feature/test feature/patched>/bug fix` from `master`, keep `master` stable.

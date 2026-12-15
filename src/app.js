@@ -6,6 +6,7 @@ import { prisma } from "./prisma.js";
 import { authRouter } from "./auth/router.js";
 import { usersRouter } from "./users/router.js";
 import { auditRouter } from "./audit/router.js";
+import { adminRouter } from "./admin/router.js";
 import { notificationRouter } from "./notification/index.js";
 import { postsRouter } from "./posts/router.js";
 import { tagsRouter } from "./tags/router.js";
@@ -75,6 +76,7 @@ export default function createApp() {
   api.use("/auth", authRouter);
   api.use("/users", usersRouter);
   api.use("/audit", auditRouter);
+  api.use("/admin", adminRouter);
   api.use("/notifications", notificationRouter);
   api.use("/posts", postsRouter);
   api.use("/tags", tagsRouter);
