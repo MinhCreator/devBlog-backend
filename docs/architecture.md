@@ -63,7 +63,7 @@ Health/ready are mounted on the app directly (not under `/api`):
 | Notifications | `src/notification/router.js` + `index.js` | list/mark-read/delete/create notifications (`notification:read|write`) |
 | Posts router | `src/posts/router.js` | list/search/get/me/admin-all/create/patch/delete/reactions/trending |
 | Posts service | `src/posts/service.js` | business logic: slug generation, full-text search, trending helpers |
-| Tags router | `src/tags/router.js` | list/get/search tags |
+| Tags router | `src/tags/router.js` | list/get/search tags, create/patch/delete (`post:write`) |
 | Comments router | `src/comments/router.js` | list post comments, create, reactions |
 | Discussions router | `src/discussions/router.js` | list/search/get/create threads, create replies, patch (answered), delete |
 | Profiles router | `src/profiles/router.js` | profile by handle, follow/unfollow, search profiles |

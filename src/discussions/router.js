@@ -220,14 +220,26 @@ discussionsRouter.patch(
       req.principal.role !== "ADMIN" &&
       discussion.authorId !== req.principal.userId
     ) {
-      throw ApiError.forbidden("You can only mark your own discussions answered");
+      throw ApiError.forbidden(
+        "You can only edit your own discussions",
+      );
     }
-    if (typeof req.body.isAnswered !== "boolean") {
-      throw ApiError.badRequest("isAnswered must be a boolean");
+    const data = {};
+    if (req.body.isAnswered !== undefined) {
+      if (typeof req.body.isAnswered !== "boolean") {
+        throw ApiError.badRequest("isAnswered must be a boolean");
+      }
+      data.isAnswered = req.body.isAnswered;
+    }
+    if (req.body.title !== undefined) {
+      data.title = requireString(req.body, "title", { max: 200 });
+    }
+    if (Object.keys(data).length === 0) {
+      throw ApiError.badRequest("Nothing to update");
     }
     const updated = await prisma.discussion.update({
       where: { id },
-      data: { isAnswered: req.body.isAnswered },
+      data,
       include: { author: true, _count: { select: { replies: true } } },
     });
     res.json(serializeDiscussion(updated, req.principal.userId));

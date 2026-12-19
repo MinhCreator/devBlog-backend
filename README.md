@@ -50,7 +50,7 @@ blog-backend/
 │   ├── admin/            # router (administration stats overview)
 │   ├── notification/     # router + index (notification listing, createNotification)
 │   ├── posts/            # router + service   (blog: list/get/me/admin-all/create/patch/delete/reactions)
-│   ├── tags/             # router             (blog: tag list/get/search)
+│   ├── tags/             # router             (blog: tag list/get/search/create/patch/delete)
 │   ├── comments/         # router             (blog: post comments + replies + reactions)
 │   ├── discussions/      # router             (blog: threads + replies + search + delete/answer)
 │   ├── profiles/         # router             (blog: profile by handle + follow/unfollow + search)
@@ -239,12 +239,15 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | DELETE | `/posts/:id` | PERM `post:write` + owner/admin | Delete |
 | POST | `/posts/:id/reactions` | PERM `post:write` | `{type: LIKE\|LOVE}` toggle |
 
-### Tags (public reads)
+### Tags (public reads; `requireAuth` + `post:write` for writes)
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/tags` | `?page ?limit` → paged |
 | GET | `/tags/search` | `?q ?page ?limit` → search by slug/label/description |
 | GET | `/tags/:slug` | Tag by slug |
+| POST | `/tags` | `{slug, label, description?, tone?}` → 201 · 409 duplicate slug |
+| PATCH | `/tags/:slug` | Partial update: `label`, `description`, `tone` |
+| DELETE | `/tags/:slug` | Delete tag (detaches from posts via cascade) → 204 |
 
 ### Comments (public reads; `requireAuth` + `comment:write` for writes)
 | Method | Path | Description |
@@ -261,7 +264,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | GET | `/discussions/:id` | Thread with replies (50) |
 | POST | `/discussions` | `{title, tagSlugs[]}` → 201 |
 | POST | `/discussions/:id/replies` | `{body}` → 201 |
-| PATCH | `/discussions/:id` | PERM `discussion:write` + owner/admin | Toggle `isAnswered` |
+| PATCH | `/discussions/:id` | PERM `discussion:write` + owner/admin | Partial update: `title` and/or `isAnswered` |
 | DELETE | `/discussions/:id` | PERM `discussion:write` + owner/admin | Delete thread |
 
 ### Profiles (public reads; `requireAuth` + `profile:write` for follow/unfollow)

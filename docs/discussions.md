@@ -113,25 +113,26 @@ Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 ---
 
 ### PATCH `/api/discussions/:id` (auth)
-Toggle the answered status of a discussion thread. Only the author or `ADMIN` may update.
+Update a discussion thread: title and/or answered status. Only the author or `ADMIN` may update.
 
 Requires: `Authorization: Bearer <accessToken>`
 
 Path param: `id` (UUID of the discussion).
 
-Body:
+Body (at least one field):
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `isAnswered` | boolean | yes | New answered status |
+| `title` | string | no | New title (max 200 chars) |
+| `isAnswered` | boolean | no | New answered status |
 
 ```bash
 curl -s -X PATCH "$BASE/api/discussions/<discussion-id>" -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"isAnswered":true}'
+  -d '{"title":"Updated title","isAnswered":true}'
 ```
 
 Returns the updated `Discussion` object.
-Errors: `400 VALIDATION_ERROR` (isAnswered not boolean), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not author/admin), `404 NOT_FOUND`.
+Errors: `400 VALIDATION_ERROR` (empty body, bad title, or isAnswered not boolean), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not author/admin), `404 NOT_FOUND`.
 
 ---
 
