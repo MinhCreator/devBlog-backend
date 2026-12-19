@@ -112,6 +112,45 @@ Errors: `400 VALIDATION_ERROR`, `401 UNAUTHORIZED`, `404 NOT_FOUND`.
 
 ---
 
+### PATCH `/api/discussions/:id` (auth)
+Toggle the answered status of a discussion thread. Only the author or `ADMIN` may update.
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Path param: `id` (UUID of the discussion).
+
+Body:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `isAnswered` | boolean | yes | New answered status |
+
+```bash
+curl -s -X PATCH "$BASE/api/discussions/<discussion-id>" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"isAnswered":true}'
+```
+
+Returns the updated `Discussion` object.
+Errors: `400 VALIDATION_ERROR` (isAnswered not boolean), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not author/admin), `404 NOT_FOUND`.
+
+---
+
+### DELETE `/api/discussions/:id` (auth)
+Delete a discussion thread and all its replies. Only the author or `ADMIN` may delete.
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Path param: `id` (UUID of the discussion).
+
+```bash
+curl -s -X DELETE "$BASE/api/discussions/<discussion-id>" -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+`204 No Content` on success.
+Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+
+---
+
 ## Discussion object (serialized)
 
 | Field | Type | Notes |

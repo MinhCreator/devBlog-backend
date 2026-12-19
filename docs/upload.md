@@ -118,6 +118,12 @@ Only the uploader or a principal with `upload:write` may confirm (`403` otherwis
 
 Confirm is **idempotent**: re-confirming a `COMPLETED` row returns `200` with the row.
 
+### `GET /uploads/images`
+
+Paged list of upload records. Filters: `purpose` (`POST_COVER`/`POST_IMAGE`/`AVATAR`), `status` (`PENDING`/`COMPLETED`/`FAILED`/`EXPIRED`), `entityType` + `entityId`. Ordered by `createdAt` descending. Used by the admin dashboard's image management tab.
+
+Response: `{ data: [FileUpload, …], meta: { total, page, limit, pages } }`
+
 ### `GET /uploads/images/:id/content`
 
 - `PENDING` → `409 UPLOAD_NOT_READY` ("upload has not been confirmed yet")

@@ -5,9 +5,9 @@ Blog posts — create, read, update, delete, and react to articles in the Kernel
 - **Reads are public** (no auth required) for listing and viewing published posts.
 - **Writes require auth** (`Authorization: Bearer <accessToken>` via `requireAuth`) and the `post:write` permission.
 - Post authors can edit/delete their own posts; `ADMIN` can edit/delete any post.
-- Drafts are only visible to their author (via `GET /api/posts/me`) and `ADMIN`.
+- Drafts are only visible to their author (via `GET /api/posts/me`) and through `GET /api/posts/admin/all` (`post:read` permission; `ADMIN`/`MANAGER` in practice).
 - Rate tiers: `readLimiter` (120/min) for GET, `writeLimiter` (60/min) for POST/PATCH/DELETE.
-- List routes (`GET /api/posts`, `GET /api/posts/search`, `GET /api/posts/me`, `GET /api/posts/:postId/comments`) return `{ data: [...], meta: { total, page, limit, pages } }`. The trending routes return `{ data: [...] }`.
+- List routes (`GET /api/posts`, `GET /api/posts/search`, `GET /api/posts/me`, `GET /api/posts/admin/all`, `GET /api/posts/:postId/comments`) return `{ data: [...], meta: { total, page, limit, pages } }`. The trending routes return `{ data: [...] }`.
 
 ---
 
@@ -32,6 +32,31 @@ curl -s "$BASE/api/posts?tag=typescript&sort=trending&page=1&limit=10"
 ```
 
 Response: `{ data: [Post, …], meta: { total, page, limit, pages } }`
+
+---
+
+### GET `/api/posts/admin/all` (auth)
+Admin listing across all posts including drafts. Requires `post:read` permission (ADMIN only in practice; MANAGER has it too).
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Query params:
+| Param | Type | Default | Description |
+|---|---|---|---|
+| `status` | string | — | `DRAFT` or `PUBLISHED` (omit for all) |
+| `author` | string | — | Filter by author UUID |
+| `tag` | string | — | Filter by tag slug |
+| `page` | int | 1 | Page number |
+| `limit` | int | 20 | Page size (max 100) |
+
+```bash
+curl -s "$BASE/api/posts/admin/all?status=DRAFT&page=1&limit=10" -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Response: `{ data: [Post, …], meta: { total, page, limit, pages } }`
+Errors: `401 UNAUTHORIZED`, `403 PERMISSION_DENIED`.
+
+**Route ordering:** must be declared before `GET /api/posts/:slug` in `src/posts/router.js` (Express matches in declaration order).
 
 ---
 

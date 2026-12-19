@@ -82,7 +82,7 @@ export function serializePost(post) {
   };
 }
 
-const POST_INCLUDE = {
+export const POST_INCLUDE = {
   author: {
     include: { _count: { select: { followers: true, following: true } } },
   },

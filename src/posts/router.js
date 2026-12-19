@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { prisma } from "../prisma.js";
 import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/require-auth.js";
 import { requirePermission } from "../authz/policy.js";
@@ -11,6 +12,7 @@ import {
   requireEnum,
 } from "../upload/common.js";
 import * as service from "./service.js";
+import { POST_INCLUDE } from "./service.js";
 
 export const postsRouter = Router();
 
@@ -27,6 +29,29 @@ postsRouter.get("/", readLimiter, async (req, res) => {
     onlyPublished: true,
   });
   res.json(result);
+});
+
+postsRouter.get("/admin/all", requireAuth, requirePermission("post:read"), readLimiter, async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query);
+  const where = {};
+  const status = req.query.status;
+  if (status && ["DRAFT", "PUBLISHED"].includes(status)) where.status = status;
+  if (req.query.author) where.authorId = req.query.author;
+  if (req.query.tag) where.tags = { some: { tag: { slug: req.query.tag } } };
+  const [items, total] = await Promise.all([
+    prisma.post.findMany({
+      where,
+      skip,
+      take: limit,
+      orderBy: { createdAt: "desc" },
+      include: POST_INCLUDE,
+    }),
+    prisma.post.count({ where }),
+  ]);
+  res.json({
+    data: items.map(service.serializePost),
+    meta: { total, page, limit, pages: Math.ceil(total / limit) || 1 },
+  });
 });
 
 postsRouter.get("/me", requireAuth, readLimiter, async (req, res) => {

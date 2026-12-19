@@ -61,11 +61,11 @@ Health/ready are mounted on the app directly (not under `/api`):
 | Audit router | `src/audit/router.js` | list/get audit events (`audit:read`) |
 | Admin router | `src/admin/router.js` | administration overview counts (`admin:read`, ADMIN only) |
 | Notifications | `src/notification/router.js` + `index.js` | list/mark-read/delete/create notifications (`notification:read|write`) |
-| Posts router | `src/posts/router.js` | list/search/get/me/create/patch/delete/reactions/trending |
+| Posts router | `src/posts/router.js` | list/search/get/me/admin-all/create/patch/delete/reactions/trending |
 | Posts service | `src/posts/service.js` | business logic: slug generation, full-text search, trending helpers |
 | Tags router | `src/tags/router.js` | list/get/search tags |
 | Comments router | `src/comments/router.js` | list post comments, create, reactions |
-| Discussions router | `src/discussions/router.js` | list/search/get/create threads, create replies |
+| Discussions router | `src/discussions/router.js` | list/search/get/create threads, create replies, patch (answered), delete |
 | Profiles router | `src/profiles/router.js` | profile by handle, follow/unfollow, search profiles |
 | Upload router | `src/upload/router.js` | presign/confirm/content/delete images (`upload:read|write`) |
 | Upload common | `src/upload/common.js` | `parsePagination`, `pagedResponse`, `assertUuid`, `requireString/optionalString/requireEnum`, `toPrismaError` |
@@ -124,6 +124,9 @@ All IDs are UUID (`@db.Uuid`); `createdAt`/`updatedAt` use `@map("created_at")`/
 
 **Create a post** (`POST /api/posts`)
 `requireAuth` → `requirePermission("post:write")` → validate `title`/`body`/`status`/`tags` → create `Post` (DRAFT by default; PUBLISHED sets `published_at`) → connect-or-create `PostTag` rows → return serialized post.
+
+**Admin listing** (`GET /api/posts/admin/all`)
+`requireAuth` → `requirePermission("post:read")` → filter by `status`/`author`/`tag` → paged listing across all posts including drafts. Declared before `/:slug` so Express does not swallow it.
 
 **React to a post** (`POST /api/posts/:id/reactions`)
 `requireAuth` → `requirePermission("post:write")` → upsert `Reaction` (unique user+post) → toggle/add `LIKE`/`LOVE`, adjust `reactionCount`.

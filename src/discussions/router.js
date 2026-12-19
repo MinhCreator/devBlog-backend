@@ -184,6 +184,56 @@ discussionsRouter.post(
   },
 );
 
+discussionsRouter.delete(
+  "/:id",
+  requireAuth,
+  requirePermission("discussion:write"),
+  writeLimiter,
+  async (req, res) => {
+    const id = assertUuid(req.params.id, "id");
+    const discussion = await prisma.discussion.findUnique({ where: { id } });
+    if (!discussion) throw ApiError.notFound("Discussion not found");
+    if (
+      req.principal.role !== "ADMIN" &&
+      discussion.authorId !== req.principal.userId
+    ) {
+      throw ApiError.forbidden("You can only delete your own discussions");
+    }
+    await prisma.discussion.delete({ where: { id } });
+    res.status(204).end();
+  },
+);
+
+discussionsRouter.patch(
+  "/:id",
+  requireAuth,
+  requirePermission("discussion:write"),
+  writeLimiter,
+  async (req, res) => {
+    const id = assertUuid(req.params.id, "id");
+    const discussion = await prisma.discussion.findUnique({
+      where: { id },
+      include: { author: true, _count: { select: { replies: true } } },
+    });
+    if (!discussion) throw ApiError.notFound("Discussion not found");
+    if (
+      req.principal.role !== "ADMIN" &&
+      discussion.authorId !== req.principal.userId
+    ) {
+      throw ApiError.forbidden("You can only mark your own discussions answered");
+    }
+    if (typeof req.body.isAnswered !== "boolean") {
+      throw ApiError.badRequest("isAnswered must be a boolean");
+    }
+    const updated = await prisma.discussion.update({
+      where: { id },
+      data: { isAnswered: req.body.isAnswered },
+      include: { author: true, _count: { select: { replies: true } } },
+    });
+    res.json(serializeDiscussion(updated, req.principal.userId));
+  },
+);
+
 discussionsRouter.get("/search", readLimiter, async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
   const query = req.query.q?.trim();

@@ -49,10 +49,10 @@ blog-backend/
 │   ├── audit/            # router (audit event listing)
 │   ├── admin/            # router (administration stats overview)
 │   ├── notification/     # router + index (notification listing, createNotification)
-│   ├── posts/            # router + service   (blog: list/get/me/create/patch/delete/reactions)
+│   ├── posts/            # router + service   (blog: list/get/me/admin-all/create/patch/delete/reactions)
 │   ├── tags/             # router             (blog: tag list/get/search)
 │   ├── comments/         # router             (blog: post comments + replies + reactions)
-│   ├── discussions/      # router             (blog: threads + replies + search)
+│   ├── discussions/      # router             (blog: threads + replies + search + delete/answer)
 │   ├── profiles/         # router             (blog: profile by handle + follow/unfollow + search)
 │   ├── upload/           # router + service + common + storage (R2 presigned uploads at /api/uploads)
 │   ├── swagger/          # swagger docGen
@@ -112,6 +112,7 @@ bun db:local   # runs on :5432, keep this terminal open
 # 5. Apply migrations + seed (in another terminal)
 bunx prisma migrate deploy
 bun seed       # creates admin + demo users/posts/tags if SEED_DEMO_DATA=true
+# Alternative: Python seeder for Supabase — see ../db-seeding/README.md
 
 # 6. Start dev server
 bun dev        # http://localhost:3000
@@ -226,6 +227,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 |--------|------|-------|-------------|
 | GET | `/posts` | PUB | `?tag ?author ?status ?sort=latest\|trending\|for-you ?page ?limit` → paged |
 | GET | `/posts/me` | BEARER | Author's own posts incl. drafts |
+| GET | `/posts/admin/all` | PERM `post:read` | Admin listing across all posts incl. drafts; `?status ?author ?tag ?page ?limit` → paged |
 | GET | `/posts/search` | PUB | `?q ?tag ?sort ?page ?limit` → paged search |
 | GET | `/posts/:slug` | PUB | Published post by slug |
 | GET | `/posts/trending/tags` | PUB | `?limit` → trending tags |
@@ -259,6 +261,8 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | GET | `/discussions/:id` | Thread with replies (50) |
 | POST | `/discussions` | `{title, tagSlugs[]}` → 201 |
 | POST | `/discussions/:id/replies` | `{body}` → 201 |
+| PATCH | `/discussions/:id` | PERM `discussion:write` + owner/admin | Toggle `isAnswered` |
+| DELETE | `/discussions/:id` | PERM `discussion:write` + owner/admin | Delete thread |
 
 ### Profiles (public reads; `requireAuth` + `profile:write` for follow/unfollow)
 | Method | Path | Description |
