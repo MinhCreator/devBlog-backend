@@ -296,41 +296,8 @@ uploadRouter.get(
   },
 );
 
-uploadRouter.delete(
-  "/images/:id",
-  requirePermission("upload:write"),
-  writeLimiter,
-  async (req, res) => {
-    /* #swagger.tags = ['Blog - Uploads'] */
-    const id = assertUuid(req.params.id);
-    const row = await prisma.fileUpload.findUnique({ where: { id } });
-    if (!row) throw ApiError.notFound("Image not found");
-    if (
-      req.principal.role !== "ADMIN" &&
-      row.uploadedById !== uploaderId(req)
-    ) {
-      throw ApiError.forbidden(
-        "Only the uploader or an admin can delete this image",
-      );
-    }
-    await deleteObject(row.storagePath).catch((err) => {
-      logger.error(
-        { err, reqId: req.requestId, storagePath: row.storagePath },
-        "delete failed",
-      );
-    });
-    try {
-      await prisma.fileUpload.update({
-        where: { id },
-        data: { status: "FAILED" },
-      });
-    } catch (err) {
-      toPrismaError(err, "FileUpload");
-    }
-    res.status(204).end();
-  },
-);
-
+// NOTE: /images/bulk must be registered before /images/:id — Express matches
+// in declaration order, so a param route placed first would swallow "bulk".
 uploadRouter.delete(
   "/images/bulk",
   requirePermission("upload:write"),
@@ -367,5 +334,40 @@ uploadRouter.delete(
       where: { id: { in: validIds } },
     });
     res.json({ deleted: count });
+  },
+);
+
+uploadRouter.delete(
+  "/images/:id",
+  requirePermission("upload:write"),
+  writeLimiter,
+  async (req, res) => {
+    /* #swagger.tags = ['Blog - Uploads'] */
+    const id = assertUuid(req.params.id);
+    const row = await prisma.fileUpload.findUnique({ where: { id } });
+    if (!row) throw ApiError.notFound("Image not found");
+    if (
+      req.principal.role !== "ADMIN" &&
+      row.uploadedById !== uploaderId(req)
+    ) {
+      throw ApiError.forbidden(
+        "Only the uploader or an admin can delete this image",
+      );
+    }
+    await deleteObject(row.storagePath).catch((err) => {
+      logger.error(
+        { err, reqId: req.requestId, storagePath: row.storagePath },
+        "delete failed",
+      );
+    });
+    try {
+      await prisma.fileUpload.update({
+        where: { id },
+        data: { status: "FAILED" },
+      });
+    } catch (err) {
+      toPrismaError(err, "FileUpload");
+    }
+    res.status(204).end();
   },
 );

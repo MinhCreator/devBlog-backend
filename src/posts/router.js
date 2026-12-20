@@ -179,28 +179,9 @@ postsRouter.patch(
   res.json(updated);
 });
 
-postsRouter.delete(
-  "/:id",
-  requireAuth,
-  requirePermission("post:write"),
-  writeLimiter,
-  async (req, res) => {
-  const id = assertUuid(req.params.id, "id");
-  const post = await service.getPostById(id);
-  if (
-    post.authorId !== req.principal.userId &&
-    req.principal.role !== "ADMIN"
-  ) {
-    throw ApiError.forbidden("You can only delete your own posts");
-  }
-  await service.removePost(
-    id,
-    req.principal.userId,
-    req.principal.role === "ADMIN",
-  );
-  res.status(204).end();
-});
-
+// NOTE: /bulk must be registered before /:id — Express matches in declaration
+// order, so a param route placed first would swallow "bulk" as an id and throw
+// "Invalid id" before this handler runs.
 postsRouter.delete(
   "/bulk",
   requireAuth,
@@ -226,6 +207,28 @@ postsRouter.delete(
     where: { id: { in: validIds } },
   });
   res.json({ deleted: count });
+});
+
+postsRouter.delete(
+  "/:id",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+  const id = assertUuid(req.params.id, "id");
+  const post = await service.getPostById(id);
+  if (
+    post.authorId !== req.principal.userId &&
+    req.principal.role !== "ADMIN"
+  ) {
+    throw ApiError.forbidden("You can only delete your own posts");
+  }
+  await service.removePost(
+    id,
+    req.principal.userId,
+    req.principal.role === "ADMIN",
+  );
+  res.status(204).end();
 });
 
 postsRouter.post(

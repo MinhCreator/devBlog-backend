@@ -197,28 +197,8 @@ discussionsRouter.post(
   },
 );
 
-discussionsRouter.delete(
-  "/:id",
-  requireAuth,
-  requirePermission("discussion:write"),
-  writeLimiter,
-  async (req, res) => {
-    const id = assertUuid(req.params.id, "id");
-    const discussion = await prisma.discussion.findUnique({ where: { id } });
-    if (!discussion) throw ApiError.notFound("Discussion not found");
-    if (
-      req.principal.role !== "ADMIN" &&
-      discussion.authorId !== req.principal.userId
-    ) {
-      throw ApiError.forbidden(
-        "You can only delete your own discussions",
-      );
-    }
-    await prisma.discussion.delete({ where: { id } });
-    res.status(204).end();
-  },
-);
-
+// NOTE: /bulk must be registered before /:id — Express matches in declaration
+// order, so a param route placed first would swallow "bulk" as an id.
 discussionsRouter.delete(
   "/bulk",
   requireAuth,
@@ -244,6 +224,28 @@ discussionsRouter.delete(
       where: { id: { in: validIds } },
     });
     res.json({ deleted: count });
+  },
+);
+
+discussionsRouter.delete(
+  "/:id",
+  requireAuth,
+  requirePermission("discussion:write"),
+  writeLimiter,
+  async (req, res) => {
+    const id = assertUuid(req.params.id, "id");
+    const discussion = await prisma.discussion.findUnique({ where: { id } });
+    if (!discussion) throw ApiError.notFound("Discussion not found");
+    if (
+      req.principal.role !== "ADMIN" &&
+      discussion.authorId !== req.principal.userId
+    ) {
+      throw ApiError.forbidden(
+        "You can only delete your own discussions",
+      );
+    }
+    await prisma.discussion.delete({ where: { id } });
+    res.status(204).end();
   },
 );
 

@@ -61,13 +61,13 @@ Health/ready are mounted on the app directly (not under `/api`):
 | Audit router | `src/audit/router.js` | list/get audit events (`audit:read`) |
 | Admin router | `src/admin/router.js` | administration overview counts (`admin:read`, ADMIN only) |
 | Notifications | `src/notification/router.js` + `index.js` | list/mark-read/delete/create notifications (`notification:read|write`) |
-| Posts router | `src/posts/router.js` | list/search/get/me/admin-all/create/patch/delete/reactions/trending |
+| Posts router | `src/posts/router.js` | list/search/get/me/admin-all/create/patch/delete/bulk-delete/reactions/trending |
 | Posts service | `src/posts/service.js` | business logic: slug generation, full-text search, trending helpers |
-| Tags router | `src/tags/router.js` | list/get/search tags, create/patch/delete (`post:write`) |
+| Tags router | `src/tags/router.js` | list/get/search tags, create/patch/delete/bulk-delete (`post:write`; bulk ADMIN only) |
 | Comments router | `src/comments/router.js` | list post comments, create, reactions |
-| Discussions router | `src/discussions/router.js` | list/search/get/create threads, create replies, patch (answered), delete |
+| Discussions router | `src/discussions/router.js` | list/search/get/create threads, create replies, patch (title/answered/tagSlugs), delete, bulk-delete |
 | Profiles router | `src/profiles/router.js` | profile by handle, follow/unfollow, search profiles |
-| Upload router | `src/upload/router.js` | presign/confirm/content/delete images (`upload:read|write`) |
+| Upload router | `src/upload/router.js` | presign/confirm/content/delete/bulk-delete images (`upload:read|write`; bulk ADMIN only) |
 | Upload common | `src/upload/common.js` | `parsePagination`, `pagedResponse`, `assertUuid`, `requireString/optionalString/requireEnum`, `toPrismaError` |
 | Upload service | `src/upload/service.js` | intent validation, magic-byte enforcement, sweep expired uploads |
 | Upload storage | `src/upload/storage.js` | R2 S3 client, presigned PUT/GET URLs, head/get/delete object |

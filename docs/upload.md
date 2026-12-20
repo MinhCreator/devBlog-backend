@@ -58,9 +58,10 @@ Mounted under `/api/uploads` — all require `Authorization: Bearer <accessToken
 | `POST` | `/api/uploads/images/presign` | `upload:write` | write (60/min) | declares intent → `201` with `{ id, uploadUrl, headers, expiresAt, … }`; opportunistically sweeps expired PENDING rows |
 | `PUT` | `<uploadUrl>` (R2) | presign signature | — | direct upload; header must equal the presigned `headers["Content-Type"]`; no `Authorization` |
 | `POST` | `/api/uploads/images/:id/confirm` | `upload:write` | write (60/min) | HEAD + magic-byte check → `200 COMPLETED`; idempotent on retry |
-| `GET` | `/api/uploads/images` | `upload:read` | read (120/min) | filters `?purpose=&status=&entityType=&entityId=`, paged `{ data, meta }` |
+| `GET` | `/api/uploads/images` | `upload:read` | read (120/min) | filters `?purpose=&status=&entityType=&entityId=&q=` (`q` matches storagePath/mime/uploader), paged `{ data, meta }` |
 | `GET` | `/api/uploads/images/:id/content` | `upload:read` | read (120/min) | `302` redirect to a fresh 10-minute presigned GET URL, `Cache-Control: no-store` |
 | `DELETE` | `/api/uploads/images/:id` | `upload:write` | write (60/min) | best-effort object delete, row kept as `FAILED`, `204` |
+| `DELETE` | `/api/uploads/images/bulk` | `upload:write` + ADMIN | write (60/min) | body `{ ids }`; deletes R2 objects and rows; `{ deleted: <count> }` |
 
 ### `POST /uploads/images/presign`
 
@@ -120,7 +121,7 @@ Confirm is **idempotent**: re-confirming a `COMPLETED` row returns `200` with th
 
 ### `GET /uploads/images`
 
-Paged list of upload records. Filters: `purpose` (`POST_COVER`/`POST_IMAGE`/`AVATAR`), `status` (`PENDING`/`COMPLETED`/`FAILED`/`EXPIRED`), `entityType` + `entityId`. Ordered by `createdAt` descending. Used by the admin dashboard's image management tab.
+Paged list of upload records. Filters: `purpose` (`POST_COVER`/`POST_IMAGE`/`AVATAR`), `status` (`PENDING`/`COMPLETED`/`FAILED`/`EXPIRED`), `entityType` + `entityId`, `q` (insensitive contains over storagePath, mime, uploader name/handle). Ordered by `createdAt` descending. Used by the admin dashboard's image management tab.
 
 Response: `{ data: [FileUpload, …], meta: { total, page, limit, pages } }`
 
@@ -133,6 +134,12 @@ Response: `{ data: [FileUpload, …], meta: { total, page, limit, pages } }`
 ### Delete
 
 Removes the object (best-effort, failures logged) and marks the row `FAILED`. There is no undelete.
+
+### Bulk delete — `DELETE /uploads/images/bulk` (ADMIN only)
+
+Body `{ ids: string[] }` (invalid entries ignored; at least one valid id required). Deletes each R2 object (best-effort, failures logged) and then removes the rows. Returns `{ deleted: <count> }`. Unlike single delete, rows are removed entirely, not marked `FAILED`.
+
+**Route ordering:** must be declared before `DELETE /uploads/images/:id` in `src/upload/router.js` (Express matches in declaration order; otherwise `bulk` is treated as an id and the handler throws "Invalid id").
 
 ---
 

@@ -49,10 +49,10 @@ blog-backend/
 │   ├── audit/            # router (audit event listing)
 │   ├── admin/            # router (administration stats overview)
 │   ├── notification/     # router + index (notification listing, createNotification)
-│   ├── posts/            # router + service   (blog: list/get/me/admin-all/create/patch/delete/reactions)
-│   ├── tags/             # router             (blog: tag list/get/search/create/patch/delete)
+│   ├── posts/            # router + service   (blog: list/get/me/admin-all/create/patch/delete/bulk-delete/reactions)
+│   ├── tags/             # router             (blog: tag list/get/search/create/patch/delete/bulk-delete)
 │   ├── comments/         # router             (blog: post comments + replies + reactions)
-│   ├── discussions/      # router             (blog: threads + replies + search + delete/answer)
+│   ├── discussions/      # router             (blog: threads + replies + search + delete/answer/bulk-delete)
 │   ├── profiles/         # router             (blog: profile by handle + follow/unfollow + search)
 │   ├── upload/           # router + service + common + storage (R2 presigned uploads at /api/uploads)
 │   ├── swagger/          # swagger docGen
@@ -67,6 +67,7 @@ blog-backend/
 ## Conventions
 
 - Route files export a named `Router` (e.g. `export const postsRouter = Router()`) mounted in `src/app.js`.
+- Literal routes must be declared before param routes (`/bulk` before `/:id` and `/:slug`, `/me` and `/admin/all` before `/:slug`): Express matches in declaration order, so a param route placed first swallows the literal and the handler throws "Invalid id". Applies to every router with a param route (posts, discussions, tags, upload).
 - Booleans start with `is`/`has`.
 - Errors use `ApiError` from `src/errors.js` (`badRequest`, `unauthorized`, `forbidden`, `conflict`, `notFound`, `tooManyRequests`) → JSON `{ error: { code, message, details? } }`.
 - Auth: `requireAuth` verifies bearer JWT + re-checks DB `isActive`/`tokenVersion`/`lockedUntil` every request; sets `req.auth` (token payload) and `req.principal` (authorization principal). `requirePermission(permission)` guards on `principal.permissions` (ADMIN bypasses). `AUTHZ_MODE=enforce` denies; `log` shadows.
@@ -227,7 +228,7 @@ See `.env.example` for all rate-limit and R2 upload variables.
 |--------|------|-------|-------------|
 | GET | `/posts` | PUB | `?tag ?author ?status ?sort=latest\|trending\|for-you ?page ?limit` → paged |
 | GET | `/posts/me` | BEARER | Author's own posts incl. drafts |
-| GET | `/posts/admin/all` | PERM `post:read` | Admin listing across all posts incl. drafts; `?status ?author ?tag ?page ?limit` → paged |
+| GET | `/posts/admin/all` | PERM `post:read` | Admin listing across all posts incl. drafts; `?status ?author ?tag ?q ?page ?limit` → paged (`q` searches title/slug/dek/author) |
 | GET | `/posts/search` | PUB | `?q ?tag ?sort ?page ?limit` → paged search |
 | GET | `/posts/:slug` | PUB | Published post by slug |
 | GET | `/posts/trending/tags` | PUB | `?limit` → trending tags |
@@ -237,17 +238,19 @@ See `.env.example` for all rate-limit and R2 upload variables.
 | POST | `/posts` | PERM `post:write` | Create: title, body, dek?, coverSeed?, coverAlt?, readMinutes?, isFeatured?, isStaffPick?, status, tags[] |
 | PATCH | `/posts/:id` | PERM `post:write` + owner/admin | Partial update |
 | DELETE | `/posts/:id` | PERM `post:write` + owner/admin | Delete |
+| DELETE | `/posts/bulk` | ADMIN only | `{ids}` → `{deleted}` bulk delete |
 | POST | `/posts/:id/reactions` | PERM `post:write` | `{type: LIKE\|LOVE}` toggle |
 
 ### Tags (public reads; `requireAuth` + `post:write` for writes)
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/tags` | `?page ?limit` → paged |
+| GET | `/tags` | `?q ?page ?limit` → paged (`q` searches slug/label/description) |
 | GET | `/tags/search` | `?q ?page ?limit` → search by slug/label/description |
 | GET | `/tags/:slug` | Tag by slug |
 | POST | `/tags` | `{slug, label, description?, tone?}` → 201 · 409 duplicate slug |
 | PATCH | `/tags/:slug` | Partial update: `label`, `description`, `tone` |
 | DELETE | `/tags/:slug` | Delete tag (detaches from posts via cascade) → 204 |
+| DELETE | `/tags/bulk` | ADMIN only · `{slugs}` → `{deleted}` bulk delete |
 
 ### Comments (public reads; `requireAuth` + `comment:write` for writes)
 | Method | Path | Description |
@@ -259,13 +262,14 @@ See `.env.example` for all rate-limit and R2 upload variables.
 ### Discussions (public reads; `requireAuth` + `discussion:write` for writes)
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/discussions` | `?tag ?answered ?page ?limit` → paged |
+| GET | `/discussions` | `?tag ?answered ?q ?page ?limit` → paged (`q` searches title/tagSlugs/author) |
 | GET | `/discussions/search` | `?q ?page ?limit` → search by title/tagSlugs |
 | GET | `/discussions/:id` | Thread with replies (50) |
 | POST | `/discussions` | `{title, tagSlugs[]}` → 201 |
 | POST | `/discussions/:id/replies` | `{body}` → 201 |
-| PATCH | `/discussions/:id` | PERM `discussion:write` + owner/admin | Partial update: `title` and/or `isAnswered` |
+| PATCH | `/discussions/:id` | PERM `discussion:write` + owner/admin | Partial update: `title`, `isAnswered`, and/or `tagSlugs` |
 | DELETE | `/discussions/:id` | PERM `discussion:write` + owner/admin | Delete thread |
+| DELETE | `/discussions/bulk` | ADMIN only | `{ids}` → `{deleted}` bulk delete (replies cascade) |
 
 ### Profiles (public reads; `requireAuth` + `profile:write` for follow/unfollow)
 | Method | Path | Description |
@@ -300,9 +304,10 @@ See `.env.example` for all rate-limit and R2 upload variables.
 |--------|------|-------------|
 | POST | `/uploads/images/presign` | `{purpose,contentType,sizeBytes,entityType?,entityId?,width?,height?}` → `{uploadUrl,headers,expiresIn}` |
 | POST | `/uploads/images/:id/confirm` | Verify upload → COMPLETED |
-| GET | `/uploads/images` | Paged, filter by purpose/status/entity |
+| GET | `/uploads/images` | Paged, filter by purpose/status/entity/`q` (storagePath/mime/uploader) |
 | GET | `/uploads/images/:id/content` | 302 redirect to signed GET URL |
 | DELETE | `/uploads/images/:id` | Delete upload + object |
+| DELETE | `/uploads/images/bulk` | ADMIN only · `{ids}` → `{deleted}`; removes R2 objects and rows |
 
 **Upload flow:** presign → PUT directly to R2 (with returned headers) → confirm. Server verifies size, content-type, and magic bytes before marking COMPLETED.
 

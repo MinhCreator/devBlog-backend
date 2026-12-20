@@ -47,10 +47,10 @@ backend/
     audit/              router (audit event listing)
     admin/              router (admin stats overview)
     notification/       router + index (notification listing, createNotification)
-    posts/              router + service   (blog: list/get/me/create/patch/delete/reactions)
-    tags/               router             (blog: tag list/get/search)
+    posts/              router + service   (blog: list/get/me/admin-all/create/patch/delete/bulk-delete/reactions)
+    tags/               router             (blog: tag list/get/search/create/patch/delete/bulk-delete)
     comments/           router             (blog: post comments + replies + reactions)
-    discussions/        router             (blog: threads + replies + search)
+    discussions/        router             (blog: threads + replies + search + patch/delete/bulk-delete)
     profiles/           router             (blog: profile by handle + follow/unfollow + search)
     upload/             router + service + common + storage (R2 presigned uploads at /api/uploads)
     swagger/            swagger docGen
@@ -64,6 +64,7 @@ backend/
 ## Conventions
 
 - Route files export a named `Router` (e.g. `export const postsRouter = Router()`) mounted in `src/app.js`.
+- Literal routes must be declared before param routes (`/bulk` before `/:id` and `/:slug`, `/me` and `/admin/all` before `/:slug`): Express matches in declaration order, so a param route placed first swallows the literal and the handler throws "Invalid id". Applies to every router with a param route (posts, discussions, tags, upload).
 - Booleans start with `is`/`has`.
 - Errors use `ApiError` from `src/errors.js` (`badRequest`, `unauthorized`, `forbidden`, `conflict`, `notFound`, `tooManyRequests`) → JSON `{ error: { code, message, details? } }`.
 - Auth: `requireAuth` verifies bearer JWT + re-checks DB `isActive`/`tokenVersion`/lockout every request; sets `req.auth` (token payload) and `req.principal` (authorization principal). `requirePermission(permission)` guards on `principal.permissions` (ADMIN bypasses). `AUTHZ_MODE=enforce` denies; `log` shadows.
@@ -115,9 +116,10 @@ Users (existing, all `requireAuth`): `GET /users`, `GET /users/:id`, `PATCH /use
 Audit (existing, `requireAuth` + `audit:read`): `GET /audit`, `GET /audit/:id`
 Admin (`requireAuth` + `admin:read`, ADMIN only): `GET /admin/stats` — site counts (users by role/active, posts published/drafts, comments, discussions, tags)
 Notifications (existing, `requireAuth`): `GET /notifications`, `PATCH /notifications/:id/read`, `POST /notifications/mark-all-read`, `DELETE /notifications/:id`, `POST /notifications`
-Uploads (new, `requireAuth` + `upload:read`/`upload:write`): `POST /uploads/images/presign`, `POST /uploads/images/:id/confirm`, `GET /uploads/images`, `GET /uploads/images/:id/content`, `DELETE /uploads/images/:id`
+Uploads (new, `requireAuth` + `upload:read`/`upload:write`): `POST /uploads/images/presign`, `POST /uploads/images/:id/confirm`, `GET /uploads/images` (`?q=` search), `GET /uploads/images/:id/content`, `DELETE /uploads/images/:id`, `DELETE /uploads/images/bulk` (ADMIN only)
 Blog (new):
 - `GET /posts` — query `?tag=`, `?author=`, `?status=`, `?sort=latest|trending|for-you`, `?page=`, `?limit=` (public reads)
+- `GET /posts/admin/all` (auth, `post:read`) — admin listing incl. drafts; query `?status=`, `?author=`, `?tag=`, `?q=` (title/slug/dek/author), `?page=`, `?limit=`
 - `GET /posts/search` — query `?q=`, `?tag=`, `?sort=`, `?page=`, `?limit=` (public reads)
 - `GET /posts/:slug` — published post by slug (public reads)
 - `GET /posts/me` (auth, BEARER) — author's own posts incl. drafts
@@ -125,18 +127,22 @@ Blog (new):
 - `POST /posts` (auth, `post:write`) — create; body: `title`, `body`, `dek?`, `coverSeed?`, `coverAlt?`, `readMinutes?`, `isFeatured?`, `isStaffPick?`, `status` (DRAFT|PUBLISHED), `tags string[]`
 - `PATCH /posts/:id` (auth, `post:write`, owner or ADMIN)
 - `DELETE /posts/:id` (auth, `post:write`, owner or ADMIN)
+- `DELETE /posts/bulk` (auth, ADMIN only) — body `{ ids }` → `{ deleted }`
 - `POST /posts/:id/reactions` (auth, `post:write`) — body `{ type: "LIKE"|"LOVE" }`
-- `GET /tags` — `?page=`, `?limit=` (public reads)
+- `GET /tags` — `?q=`, `?page=`, `?limit=` (public reads; `q` searches slug/label/description)
 - `GET /tags/search` — `?q=`, `?page=`, `?limit=` (public reads)
 - `GET /tags/:slug` (public reads)
 - `GET /posts/:postId/comments` — `?page=`, `?limit=` (public reads)
 - `POST /comments` (auth, `comment:write`) — body: `postId`, `body`, `parentId?`
 - `POST /comments/:id/reactions` (auth, `comment:write`) — body `{ type?: "LIKE"|"LOVE" }`
-- `GET /discussions` — `?tag=`, `?answered=true|false`, `?page=`, `?limit=` (public reads)
+- `GET /discussions` — `?tag=`, `?answered=true|false`, `?q=` (title/tagSlugs/author), `?page=`, `?limit=` (public reads)
 - `GET /discussions/search` — `?q=`, `?page=`, `?limit=` (public reads)
 - `GET /discussions/:id` — with replies (public reads)
 - `POST /discussions` (auth, `discussion:write`) — body: `title`, `tagSlugs string[]`
 - `POST /discussions/:id/replies` (auth, `discussion:write`) — body: `body`
+- `PATCH /discussions/:id` (auth, `discussion:write`, owner or ADMIN) — body: `title?`, `isAnswered?`, `tagSlugs?`
+- `DELETE /discussions/bulk` (auth, ADMIN only) — body `{ ids }` → `{ deleted }` (replies cascade)
+- `DELETE /tags/bulk` (auth, ADMIN only) — body `{ slugs }` → `{ deleted }`
 - `GET /profiles/:handle` (public reads)
 - `GET /profiles/search` — `?q=`, `?page=`, `?limit=` (public reads)
 - `POST /profiles/:handle/follow` (auth, `profile:write`)

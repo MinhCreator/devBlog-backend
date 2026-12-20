@@ -24,9 +24,10 @@ Query params:
 | `limit` | int | 20 | Page size (max 100) |
 | `tag` | string | — | Filter threads containing this tag slug |
 | `answered` | string | — | `"true"` or `"false"` to filter by answered status |
+| `q` | string | — | Search title, tag slug, or author name/handle (insensitive contains) |
 
 ```bash
-curl -s "$BASE/api/discussions?tag=opensource&answered=false&page=1"
+curl -s "$BASE/api/discussions?tag=opensource&answered=false&q=build&page=1"
 ```
 
 Response: `{ data: [Discussion, …], meta: { total, page, limit, pages } }`
@@ -124,15 +125,16 @@ Body (at least one field):
 |---|---|---|---|
 | `title` | string | no | New title (max 200 chars) |
 | `isAnswered` | boolean | no | New answered status |
+| `tagSlugs` | string[] | no | New tag slugs (max 5; entries trimmed, empties dropped) |
 
 ```bash
 curl -s -X PATCH "$BASE/api/discussions/<discussion-id>" -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Updated title","isAnswered":true}'
+  -d '{"title":"Updated title","isAnswered":true,"tagSlugs":["opensource"]}'
 ```
 
 Returns the updated `Discussion` object.
-Errors: `400 VALIDATION_ERROR` (empty body, bad title, or isAnswered not boolean), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not author/admin), `404 NOT_FOUND`.
+Errors: `400 VALIDATION_ERROR` (empty body, bad title, isAnswered not boolean, or tagSlugs not an array), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not author/admin), `404 NOT_FOUND`.
 
 ---
 
@@ -149,6 +151,29 @@ curl -s -X DELETE "$BASE/api/discussions/<discussion-id>" -H "Authorization: Bea
 
 `204 No Content` on success.
 Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+
+---
+
+### DELETE `/api/discussions/bulk` (auth, ADMIN only)
+Bulk delete discussion threads and all their replies (cascade). Only `ADMIN` may use this route.
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Body:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ids` | string[] | yes | Discussion UUIDs (invalid entries ignored; at least one valid id required) |
+
+```bash
+curl -s -X DELETE "$BASE/api/discussions/bulk" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"ids":["<discussion-id-1>","<discussion-id-2>"]}'
+```
+
+`200 OK` — returns `{ deleted: <count> }`.
+Errors: `400 VALIDATION_ERROR` (no valid ids), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not ADMIN).
+
+**Route ordering:** must be declared before `DELETE /api/discussions/:id` in `src/discussions/router.js` (Express matches in declaration order; otherwise `bulk` is treated as an id and the handler throws "Invalid id").
 
 ---
 

@@ -18,11 +18,12 @@ List all tags, ordered by label ascending.
 Query params:
 | Param | Type | Default | Description |
 |---|---|---|---|
+| `q` | string | — | Filter by slug, label, or description (insensitive contains) |
 | `page` | int | 1 | Page number |
 | `limit` | int | 20 | Page size (max 100) |
 
 ```bash
-curl -s "$BASE/api/tags?page=1&limit=20"
+curl -s "$BASE/api/tags?q=rust&page=1&limit=20"
 ```
 
 Response: `{ data: [Tag, …], meta: { total, page, limit, pages } }`
@@ -122,6 +123,29 @@ curl -s -X DELETE "$BASE/api/tags/obsolete-tag" -H "Authorization: Bearer $ACCES
 
 `204 No Content` on success.
 Errors: `401 UNAUTHORIZED`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+
+---
+
+### DELETE `/api/tags/bulk` (auth, ADMIN only)
+Bulk delete tags. Only `ADMIN` may use this route. Detaches deleted tags from all posts (PostTag cascade).
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Body:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `slugs` | string[] | yes | Tag slugs (invalid entries ignored; at least one valid slug required) |
+
+```bash
+curl -s -X DELETE "$BASE/api/tags/bulk" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"slugs":["rust","go"]}'
+```
+
+`200 OK` — returns `{ deleted: <count> }`.
+Errors: `400 VALIDATION_ERROR` (no valid slugs), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not ADMIN).
+
+**Route ordering:** must be declared before `DELETE /api/tags/:slug` in `src/tags/router.js` (Express matches in declaration order; otherwise `bulk` is treated as a slug and the handler throws "Invalid id").
 
 ---
 

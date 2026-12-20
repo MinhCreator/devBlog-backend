@@ -166,21 +166,8 @@ tagsRouter.patch(
   },
 );
 
-tagsRouter.delete(
-  "/:slug",
-  requireAuth,
-  requirePermission("post:write"),
-  writeLimiter,
-  async (req, res) => {
-    const existing = await prisma.tag.findUnique({
-      where: { slug: req.params.slug },
-    });
-    if (!existing) throw ApiError.notFound("Tag not found");
-    await prisma.tag.delete({ where: { slug: req.params.slug } });
-    res.status(204).end();
-  },
-);
-
+// NOTE: /bulk must be registered before /:slug — Express matches in declaration
+// order, so a param route placed first would swallow "bulk" as a slug.
 tagsRouter.delete(
   "/bulk",
   requireAuth,
@@ -199,5 +186,20 @@ tagsRouter.delete(
       where: { slug: { in: validSlugs } },
     });
     res.json({ deleted: count });
+  },
+);
+
+tagsRouter.delete(
+  "/:slug",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+    const existing = await prisma.tag.findUnique({
+      where: { slug: req.params.slug },
+    });
+    if (!existing) throw ApiError.notFound("Tag not found");
+    await prisma.tag.delete({ where: { slug: req.params.slug } });
+    res.status(204).end();
   },
 );

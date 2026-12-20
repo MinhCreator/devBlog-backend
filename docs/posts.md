@@ -46,11 +46,12 @@ Query params:
 | `status` | string | — | `DRAFT` or `PUBLISHED` (omit for all) |
 | `author` | string | — | Filter by author UUID |
 | `tag` | string | — | Filter by tag slug |
+| `q` | string | — | Search title, slug, dek, or author name/handle (insensitive contains) |
 | `page` | int | 1 | Page number |
 | `limit` | int | 20 | Page size (max 100) |
 
 ```bash
-curl -s "$BASE/api/posts/admin/all?status=DRAFT&page=1&limit=10" -H "Authorization: Bearer $ACCESS_TOKEN"
+curl -s "$BASE/api/posts/admin/all?status=DRAFT&q=kernel&page=1&limit=10" -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
 Response: `{ data: [Post, …], meta: { total, page, limit, pages } }`
@@ -170,6 +171,29 @@ curl -s -X DELETE "$BASE/api/posts/<post-id>" -H "Authorization: Bearer $ACCESS_
 
 `204 No Content` on success.
 Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
+
+---
+
+### DELETE `/api/posts/bulk` (auth, ADMIN only)
+Bulk delete posts. Only `ADMIN` may use this route.
+
+Requires: `Authorization: Bearer <accessToken>`
+
+Body:
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `ids` | string[] | yes | Post UUIDs (invalid entries ignored; at least one valid id required) |
+
+```bash
+curl -s -X DELETE "$BASE/api/posts/bulk" -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"ids":["<post-id-1>","<post-id-2>"]}'
+```
+
+`200 OK` — returns `{ deleted: <count> }`.
+Errors: `400 VALIDATION_ERROR` (no valid ids), `401 UNAUTHORIZED`, `403 FORBIDDEN` (not ADMIN).
+
+**Route ordering:** must be declared before `DELETE /api/posts/:id` in `src/posts/router.js` (Express matches in declaration order; otherwise `bulk` is treated as an id and the handler throws "Invalid id").
 
 ---
 
