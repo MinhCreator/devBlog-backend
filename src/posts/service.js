@@ -3,6 +3,7 @@ import { ApiError } from "../errors.js";
 import { assertUuid, toPrismaError } from "../upload/common.js";
 import { config } from "../config.js";
 import { createNotification } from "../notification/router.js";
+import { imageUrl } from "../lib/utils.js";
 
 const SLUG_RE = /[^a-z0-9]+/g;
 
@@ -52,7 +53,7 @@ function authorPublic(user) {
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
     joined: user.createdAt ? user.createdAt.toISOString() : null,
-    avatarUrl: user.avatarUrl,
+    avatarUrl: imageUrl(user.avatarUrl, config.imageDns),
   };
 }
 
@@ -64,7 +65,7 @@ export function serializePost(post) {
     dek: post.dek,
     body: post.body,
     cover: post.coverSeed
-      ? { seed: config.imageDns ? config.imageDns + post.coverSeed : post.coverSeed, alt: post.coverAlt }
+      ? { seed: imageUrl(post.coverSeed, config.imageDns), alt: post.coverAlt }
       : undefined,
     authorId: post.authorId,
     author: authorPublic(post.author),
@@ -276,7 +277,7 @@ export async function createPost(data, authorId) {
         return serializePost(created);
       });
       if (data.status === "PUBLISHED") {
-        await notifyFollowersOfNewPost(authorId, created.id, created.slug, created.title).catch(() => {});
+        await notifyFollowersOfNewPost(authorId, post.id, post.slug, post.title).catch(() => {});
       }
       return post;
     } catch (err) {

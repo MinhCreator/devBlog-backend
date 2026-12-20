@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { config } from "../config.js";
+import { imageUrl } from "../lib/utils.js";
 import { prisma } from "../prisma.js";
 import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/require-auth.js";
@@ -23,7 +25,7 @@ function authorBrief(user) {
       (first || last ? `${first} ${last}`.trim() : user.email) ||
       null,
     handle: user.handle,
-    avatarUrl: user.avatarUrl,
+    avatarUrl: imageUrl(user.avatarUrl, config.imageDns),
   };
 }
 

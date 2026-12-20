@@ -22,4 +22,17 @@ function listEnv(name, fallback = [], sep = ",") {
     .filter(Boolean);
 }
 
-export { intEnv, boolEnv, listEnv };
+/**
+ * Normalize a stored image reference to an absolute URL. Upload rows hold a
+ * relative R2 key ("kernel/images/..."); some clients stored full URLs.
+ * Absolute values pass through untouched (no double-prefixing); empty values
+ * become null so consumers can fall back to initials/placeholder art.
+ */
+function imageUrl(value, imageDns = "") {
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (!imageDns) return value;
+  return `${imageDns.replace(/\/+$/, "")}/${value.replace(/^\/+/, "")}`;
+}
+
+export { intEnv, boolEnv, listEnv, imageUrl };

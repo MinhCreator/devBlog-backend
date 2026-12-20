@@ -8,6 +8,7 @@ import { createNotification } from "../notification/router.js";
 import { parsePagination } from "../upload/common.js";
 import { serializePost } from "../posts/service.js";
 import { config } from "../config.js";
+import { imageUrl } from "../lib/utils.js";
 
 export const profilesRouter = Router();
 
@@ -33,14 +34,8 @@ function authorPublic(user) {
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
     joined: user.createdAt ? user.createdAt.toISOString() : null,
-    avatarUrl:
-      user.avatarUrl !== ""
-        ? `${config.imageDns}${user.avatarUrl}`
-        : user.avatarUrl,
-    coverUrl:
-      user.coverUrl !== ""
-        ? `${config.imageDns}${user.coverUrl}`
-        : user.coverUrl,
+    avatarUrl: imageUrl(user.avatarUrl, config.imageDns),
+    coverUrl: imageUrl(user.coverUrl, config.imageDns),
   };
 }
 

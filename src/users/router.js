@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { config } from "../config.js";
+import { imageUrl } from "../lib/utils.js";
 import { prisma } from "../prisma.js";
 import { ApiError } from "../errors.js";
 import { requireAuth } from "../middleware/require-auth.js";
@@ -33,8 +35,8 @@ function publicUser(user) {
     website: user.website,
     github: user.github,
     twitter: user.twitter,
-    avatarUrl: user.avatarUrl,
-    coverUrl: user.coverUrl,
+    avatarUrl: imageUrl(user.avatarUrl, config.imageDns),
+    coverUrl: imageUrl(user.coverUrl, config.imageDns),
     notificationsEnabled: user.notificationsEnabled,
     followers: user._count?.followers ?? 0,
     following: user._count?.following ?? 0,
