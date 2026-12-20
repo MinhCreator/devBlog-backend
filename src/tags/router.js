@@ -20,14 +20,24 @@ function serializeTag(tag) {
 
 tagsRouter.get("/", readLimiter, async (req, res) => {
   const { page, limit, skip } = parsePagination(req.query);
+  const where = {};
+  const q = req.query.q?.trim();
+  if (q) {
+    where.OR = [
+      { slug: { contains: q, mode: "insensitive" } },
+      { label: { contains: q, mode: "insensitive" } },
+      { description: { contains: q, mode: "insensitive" } },
+    ];
+  }
   const [items, total] = await Promise.all([
     prisma.tag.findMany({
+      where,
       skip,
       take: limit,
       orderBy: { label: "asc" },
       include: { _count: { select: { posts: true } } },
     }),
-    prisma.tag.count(),
+    prisma.tag.count({ where }),
   ]);
   res.json({
     data: items.map(serializeTag),
@@ -168,5 +178,26 @@ tagsRouter.delete(
     if (!existing) throw ApiError.notFound("Tag not found");
     await prisma.tag.delete({ where: { slug: req.params.slug } });
     res.status(204).end();
+  },
+);
+
+tagsRouter.delete(
+  "/bulk",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+    if (req.principal.role !== "ADMIN") {
+      throw ApiError.forbidden("Only admins can bulk delete tags");
+    }
+    const slugs = Array.isArray(req.body?.slugs) ? req.body.slugs : [];
+    const validSlugs = slugs.filter((slug) => typeof slug === "string" && slug.trim());
+    if (validSlugs.length === 0) {
+      throw ApiError.badRequest("slugs must contain at least one valid slug");
+    }
+    const { count } = await prisma.tag.deleteMany({
+      where: { slug: { in: validSlugs } },
+    });
+    res.json({ deleted: count });
   },
 );

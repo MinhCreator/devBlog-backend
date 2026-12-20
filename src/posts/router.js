@@ -38,6 +38,18 @@ postsRouter.get("/admin/all", requireAuth, requirePermission("post:read"), readL
   if (status && ["DRAFT", "PUBLISHED"].includes(status)) where.status = status;
   if (req.query.author) where.authorId = req.query.author;
   if (req.query.tag) where.tags = { some: { tag: { slug: req.query.tag } } };
+  const q = req.query.q?.trim();
+  if (q) {
+    where.OR = [
+      { title: { contains: q, mode: "insensitive" } },
+      { slug: { contains: q, mode: "insensitive" } },
+      { dek: { contains: q, mode: "insensitive" } },
+      { author: { OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { handle: { contains: q, mode: "insensitive" } },
+      ] } },
+    ];
+  }
   const [items, total] = await Promise.all([
     prisma.post.findMany({
       where,
@@ -187,6 +199,33 @@ postsRouter.delete(
     req.principal.role === "ADMIN",
   );
   res.status(204).end();
+});
+
+postsRouter.delete(
+  "/bulk",
+  requireAuth,
+  requirePermission("post:write"),
+  writeLimiter,
+  async (req, res) => {
+  if (req.principal.role !== "ADMIN") {
+    throw ApiError.forbidden("Only admins can bulk delete posts");
+  }
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const validIds = ids.filter((id) => {
+    try {
+      assertUuid(id, "id");
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (validIds.length === 0) {
+    throw ApiError.badRequest("ids must contain at least one valid id");
+  }
+  const { count } = await prisma.post.deleteMany({
+    where: { id: { in: validIds } },
+  });
+  res.json({ deleted: count });
 });
 
 postsRouter.post(

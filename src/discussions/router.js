@@ -63,6 +63,17 @@ discussionsRouter.get("/", readLimiter, async (req, res) => {
   if (req.query.tag) where.tagSlugs = { has: req.query.tag };
   if (req.query.answered === "true") where.isAnswered = true;
   else if (req.query.answered === "false") where.isAnswered = false;
+  const q = req.query.q?.trim();
+  if (q) {
+    where.OR = [
+      { title: { contains: q, mode: "insensitive" } },
+      { tagSlugs: { has: q.toLowerCase() } },
+      { author: { OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { handle: { contains: q, mode: "insensitive" } },
+      ] } },
+    ];
+  }
 
   const [items, total] = await Promise.all([
     prisma.discussion.findMany({
@@ -199,10 +210,40 @@ discussionsRouter.delete(
       req.principal.role !== "ADMIN" &&
       discussion.authorId !== req.principal.userId
     ) {
-      throw ApiError.forbidden("You can only delete your own discussions");
+      throw ApiError.forbidden(
+        "You can only delete your own discussions",
+      );
     }
     await prisma.discussion.delete({ where: { id } });
     res.status(204).end();
+  },
+);
+
+discussionsRouter.delete(
+  "/bulk",
+  requireAuth,
+  requirePermission("discussion:write"),
+  writeLimiter,
+  async (req, res) => {
+    if (req.principal.role !== "ADMIN") {
+      throw ApiError.forbidden("Only admins can bulk delete discussions");
+    }
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const validIds = ids.filter((id) => {
+      try {
+        assertUuid(id, "id");
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (validIds.length === 0) {
+      throw ApiError.badRequest("ids must contain at least one valid id");
+    }
+    const { count } = await prisma.discussion.deleteMany({
+      where: { id: { in: validIds } },
+    });
+    res.json({ deleted: count });
   },
 );
 
@@ -235,6 +276,14 @@ discussionsRouter.patch(
     }
     if (req.body.title !== undefined) {
       data.title = requireString(req.body, "title", { max: 200 });
+    }
+    if (req.body.tagSlugs !== undefined) {
+      if (!Array.isArray(req.body.tagSlugs)) {
+        throw ApiError.badRequest("tagSlugs must be an array");
+      }
+      data.tagSlugs = req.body.tagSlugs
+        .filter((t) => typeof t === "string" && t.trim())
+        .slice(0, 5);
     }
     if (Object.keys(data).length === 0) {
       throw ApiError.badRequest("Nothing to update");

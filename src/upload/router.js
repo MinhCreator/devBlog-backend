@@ -248,6 +248,17 @@ uploadRouter.get(
     if (req.query.entityType !== undefined && req.query.entityType !== "") {
       where.entityType = String(req.query.entityType).trim().toUpperCase();
     }
+    const q = req.query.q?.trim();
+    if (q) {
+      where.OR = [
+        { storagePath: { contains: q, mode: "insensitive" } },
+        { mime: { contains: q, mode: "insensitive" } },
+        { uploadedBy: { OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { handle: { contains: q, mode: "insensitive" } },
+        ] } },
+      ];
+    }
     const [items, total] = await Promise.all([
       prisma.fileUpload.findMany({
         where,
@@ -317,5 +328,44 @@ uploadRouter.delete(
       toPrismaError(err, "FileUpload");
     }
     res.status(204).end();
+  },
+);
+
+uploadRouter.delete(
+  "/images/bulk",
+  requirePermission("upload:write"),
+  writeLimiter,
+  async (req, res) => {
+    /* #swagger.tags = ['Blog - Uploads'] */
+    if (req.principal.role !== "ADMIN") {
+      throw ApiError.forbidden("Only admins can bulk delete images");
+    }
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const validIds = ids.filter((id) => {
+      try {
+        assertUuid(id, "id");
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (validIds.length === 0) {
+      throw ApiError.badRequest("ids must contain at least one valid id");
+    }
+    const rows = await prisma.fileUpload.findMany({
+      where: { id: { in: validIds } },
+    });
+    for (const row of rows) {
+      await deleteObject(row.storagePath).catch((err) => {
+        logger.error(
+          { err, reqId: req.requestId, storagePath: row.storagePath },
+          "delete failed",
+        );
+      });
+    }
+    const { count } = await prisma.fileUpload.deleteMany({
+      where: { id: { in: validIds } },
+    });
+    res.json({ deleted: count });
   },
 );
